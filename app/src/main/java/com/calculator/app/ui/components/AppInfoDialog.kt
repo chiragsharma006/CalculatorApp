@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.*
@@ -55,7 +56,7 @@ fun AppInfoDialog(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Version 1.4.0 • All-in-One Suite",
+                        text = "Version 1.4.1 • All-in-One Suite",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.operatorKeyText
@@ -72,7 +73,7 @@ fun AppInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
-                    text = "A modern scientific calculator, unit converter, and financial tool suite engineered for precision, speed, and comfort.",
+                    text = "A modern scientific calculator with floating overlay mode, unit converters, and financial & date tools built for precision and speed.",
                     fontSize = 13.5.sp,
                     color = colors.textSecondary,
                     lineHeight = 19.sp
@@ -86,32 +87,42 @@ fun AppInfoDialog(
                 // Feature Group 1: Core Calculator
                 InfoSectionHeader(
                     icon = Icons.Default.Calculate,
-                    title = "Scientific Calculator",
+                    title = "Standard & Scientific Calculator",
                     tint = colors.operatorKeyText
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FeatureBullet(text = "Standard & Scientific modes with DEG / RAD angle toggle")
-                    FeatureBullet(text = "Smart parenthesis validation & automatic bracket balancing on evaluation")
-                    FeatureBullet(text = "High-visibility typography: boosted font sizes for numpad digits & scientific functions")
-                    FeatureBullet(text = "Inverse functions (sin⁻¹, cos⁻¹, tan⁻¹), powers (xʸ) & factorials (n!)")
-                    FeatureBullet(text = "Smart percentages (+10%, −15%, standalone %) & mathematical constants (π, e)")
+                    FeatureBullet(text = "Smooth Standard (4×5) & Scientific (5×7 / 7×5) keypad morphing animation")
+                    FeatureBullet(text = "Draggable DEG / RAD toggle and 2×4 Trigonometry menu (sin, cos, tan, csc, sec, cot + 2nd & hyp)")
+                    FeatureBullet(text = "Powers & roots (xʸ, ˣ√y, ³√, eˣ, 2ˣ, 10ˣ), logarithms (log, ln, logₓy), |x|, n! & Ans memory")
+                    FeatureBullet(text = "12-significant-digit precision rounding, auto bracket balancing & clean Error handling")
                     FeatureBullet(text = "Persistent calculation history with Room database")
                 }
 
-                // Feature Group 2: Draggable Cursor
+                // Feature Group 2: Floating Calculator
+                InfoSectionHeader(
+                    icon = Icons.Default.PictureInPictureAlt,
+                    title = "Floating Window Mode",
+                    tint = Color(0xFF38BDF8)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    FeatureBullet(text = "Launch anytime from the Floating Window icon next to the menu bar")
+                    FeatureBullet(text = "Draggable compact overlay that works on top of any app")
+                    FeatureBullet(text = "Built-in Standard / Scientific toggle, DEG/RAD switch, minimize bubble & full-screen restore")
+                }
+
+                // Feature Group 3: Draggable Cursor
                 InfoSectionHeader(
                     icon = Icons.Default.TouchApp,
-                    title = "Interactive Native Cursor & Clipboard",
+                    title = "Interactive Cursor & Clipboard",
                     tint = Color(0xFF0EA5E9)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FeatureBullet(text = "Native Android text editor cursor with precision loupe & teardrop handle")
-                    FeatureBullet(text = "Smart cursor snapping that protects operator spacing & equation integrity")
-                    FeatureBullet(text = "Universal Cut, Copy, and Paste support across the calculator and tools")
-                    FeatureBullet(text = "Direct cursor positioning for effortless in-place editing across the app")
+                    FeatureBullet(text = "Native Android cursor with double-tap full expression selection & copy")
+                    FeatureBullet(text = "Smart cursor snapping & single-tap backspace for operators and multi-char tokens")
+                    FeatureBullet(text = "Universal Cut, Copy, and safe Clipboard Paste sanitizer")
                 }
 
-                // Feature Group 3: Number Formatting
+                // Feature Group 4: Number Formatting
                 InfoSectionHeader(
                     icon = Icons.Default.Language,
                     title = "Flexible Number Systems",
@@ -120,33 +131,32 @@ fun AppInfoDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     FeatureBullet(text = "Indian numbering format (Lakhs & Crores, e.g. 12,34,567)")
                     FeatureBullet(text = "International numbering format (Millions, e.g. 1,234,567)")
-                    FeatureBullet(text = "Instant 3-dot menu toggle active everywhere in calculations and tools")
+                    FeatureBullet(text = "Synced across Calculator, Floating Window, History, and Tools")
                 }
 
-                // Feature Group 4: Converters & Tools
+                // Feature Group 5: Converters & Tools
                 InfoSectionHeader(
                     icon = Icons.Default.Widgets,
                     title = "Converters & Tools Hub",
                     tint = Color(0xFF8B5CF6)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FeatureBullet(text = "11 Unit Converters with live forex exchange rates (Currency, Length, Weight, Temp, Speed, Storage, etc.)")
-                    FeatureBullet(text = "Non-colliding arc swap animation with 180° animated toggles & fluid card shuffle")
-                    FeatureBullet(text = "Smart input replacement: entering digits seamlessly replaces default presets")
-                    FeatureBullet(text = "Financial Calculators: Loan EMI, Investment (SIP), GST, Discount")
-                    FeatureBullet(text = "Date & Time differences, duration add/subtract & Age calculator")
-                    FeatureBullet(text = "Health & Utilities: BMI Calculator & Multi-Base Programmer Converter (HEX, DEC, OCT, BIN)")
+                    FeatureBullet(text = "11 Unit Converters with live currency exchange rates and animated Swap")
+                    FeatureBullet(text = "Financial Calculators: Loan EMI, Investment (SIP), GST & Discount")
+                    FeatureBullet(text = "Date & Time differences, add/subtract & Age calculator")
+                    FeatureBullet(text = "BMI Calculator & Multi-Base Programmer Converter (HEX, DEC, OCT, BIN)")
                 }
 
-                // Feature Group 5: Themes
+                // Feature Group 6: Themes & Adaptive UI
                 InfoSectionHeader(
                     icon = Icons.Default.Palette,
-                    title = "Themes & Display",
+                    title = "Themes & Adaptive Design",
                     tint = Color(0xFFF59E0B)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FeatureBullet(text = "Light Mode, Dark Pitch Black (battery-saving OLED), and System default")
-                    FeatureBullet(text = "Adaptive landscape split-pane layouts for tablets and phones")
+                    FeatureBullet(text = "Light Mode, AMOLED Pitch Black Dark Mode, and System default")
+                    FeatureBullet(text = "Adaptive capsule or rounded key shapes matching your phone's system app icon style")
+                    FeatureBullet(text = "Cutout/notch-aware landscape split layouts & themed dropdown menus across the app")
                 }
             }
         },

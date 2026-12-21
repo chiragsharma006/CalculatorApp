@@ -73,33 +73,27 @@ class NumberFormatterTest {
         val result = transform.filter(AnnotatedString(rawText))
         val offsetMapping = result.offsetMapping
 
-        // Original "888" -> Transformed "888\u2009"
-        assertEquals("888\u2009", result.text.text)
-
-        // Offset 0: before first 8
+        assertEquals("888", result.text.text)
         assertEquals(0, offsetMapping.originalToTransformed(0))
         assertEquals(0, offsetMapping.transformedToOriginal(0))
-
-        // Offset 1: between 1st and 2nd 8
         assertEquals(1, offsetMapping.originalToTransformed(1))
         assertEquals(1, offsetMapping.transformedToOriginal(1))
-
-        // Offset 2: between 2nd and 3rd 8 (Image 1 case)
         assertEquals(2, offsetMapping.originalToTransformed(2))
         assertEquals(2, offsetMapping.transformedToOriginal(2))
-
-        // Offset 3: after 3rd 8 (Image 2 case) - maps before trailing \u2009
         assertEquals(3, offsetMapping.originalToTransformed(3))
         assertEquals(3, offsetMapping.transformedToOriginal(3))
 
-        // Clicking on or after the trailing space also resolves to the end of the raw text
-        assertEquals(3, offsetMapping.transformedToOriginal(4))
+        // Comma-formatted number maps cursor accurately
+        val formattedResult = transform.filter(AnnotatedString("1000"))
+        assertEquals("1,000", formattedResult.text.text)
+        assertEquals(0, formattedResult.offsetMapping.originalToTransformed(0))
+        assertEquals(5, formattedResult.offsetMapping.originalToTransformed(4))
+        assertEquals(4, formattedResult.offsetMapping.transformedToOriginal(5))
 
-        // Empty text case: ensures initial cursor position aligns with single digits
+        // Empty text case transforms cleanly without phantom whitespace
         val emptyResult = transform.filter(AnnotatedString(""))
-        assertEquals("\u2009", emptyResult.text.text)
+        assertEquals("", emptyResult.text.text)
         assertEquals(0, emptyResult.offsetMapping.originalToTransformed(0))
         assertEquals(0, emptyResult.offsetMapping.transformedToOriginal(0))
-        assertEquals(0, emptyResult.offsetMapping.transformedToOriginal(1))
     }
 }

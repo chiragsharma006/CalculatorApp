@@ -5,7 +5,10 @@ import com.calculator.app.data.preferences.AppThemeMode
 import com.calculator.app.data.preferences.NumberingSystem
 import com.calculator.app.data.repository.ICalculatorRepository
 import com.calculator.app.ui.CalculatorAction
+import com.calculator.app.ui.CalculatorTab
 import com.calculator.app.ui.CalculatorViewModel
+import com.calculator.app.ui.components.ClipboardHelper
+import com.calculator.app.ui.components.IconShapeDetector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -426,5 +429,321 @@ class CalculatorViewModelTest {
 
         // Preview should calculate 45 even before closing bracket is pressed
         assertEquals("45", viewModel.state.value.previewResult)
+    }
+
+    @Test
+    fun testSanitizeCalculatorPasteRejectsUrlsAndArbitraryText() {
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("https://ote.co/atc"))
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("http://example.com/calc"))
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("www.google.com"))
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("hello world"))
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("note.co / atc"))
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("   "))
+        assertEquals("", ClipboardHelper.sanitizeCalculatorPaste("+-*/"))
+    }
+
+    @Test
+    fun testSanitizeCalculatorPasteNormalizesValidMath() {
+        assertEquals("500.50", ClipboardHelper.sanitizeCalculatorPaste("$500.50"))
+        assertEquals("1234567.89", ClipboardHelper.sanitizeCalculatorPaste("1,234,567.89"))
+        assertEquals("2 × (sin(30) + cos(60))", ClipboardHelper.sanitizeCalculatorPaste("2 * (sin(30) + cos(60))"))
+        assertEquals("100 ÷ 4", ClipboardHelper.sanitizeCalculatorPaste("100 / 4"))
+        assertEquals("√(16) + π", ClipboardHelper.sanitizeCalculatorPaste("sqrt(16) + pi"))
+        assertEquals("2.5e3", ClipboardHelper.sanitizeCalculatorPaste("2.5e3"))
+    }
+
+    @Test
+    fun testPasteWhenZeroReplacesZero() {
+        // Initial state is "0"
+        viewModel.onAction(CalculatorAction.Number("0"))
+        assertEquals("0", viewModel.state.value.expression)
+
+        viewModel.onAction(CalculatorAction.Paste("123"))
+        assertEquals("123", viewModel.state.value.expression)
+        assertEquals(3, viewModel.state.value.cursorIndex)
+    }
+
+    @Test
+    fun testPasteInvalidContentDoesNotCorruptExpression() {
+        viewModel.onAction(CalculatorAction.Number("4"))
+        viewModel.onAction(CalculatorAction.Number("2"))
+        assertEquals("42", viewModel.state.value.expression)
+
+        // Pasting URL should be rejected without changing expression
+        viewModel.onAction(CalculatorAction.Paste("https://ote.co/atc"))
+        assertEquals("42", viewModel.state.value.expression)
+        assertEquals(2, viewModel.state.value.cursorIndex)
+    }
+
+    @Test
+    fun testSelectTabPreservesScientificMode() {
+        assertEquals(CalculatorTab.CALCULATOR, viewModel.state.value.activeTab)
+        assertFalse(viewModel.state.value.isScientificMode)
+
+        viewModel.onAction(CalculatorAction.ToggleScientificMode)
+        assertTrue(viewModel.state.value.isScientificMode)
+
+        viewModel.onAction(CalculatorAction.SelectTab(CalculatorTab.TOOLS))
+        assertEquals(CalculatorTab.TOOLS, viewModel.state.value.activeTab)
+        assertTrue(viewModel.state.value.isScientificMode)
+
+        viewModel.onAction(CalculatorAction.SelectTab(CalculatorTab.CALCULATOR))
+        assertEquals(CalculatorTab.CALCULATOR, viewModel.state.value.activeTab)
+        assertTrue(viewModel.state.value.isScientificMode)
+    }
+
+    @Test
+    fun testToggleScientificAndHypModes() {
+        assertFalse(viewModel.state.value.isScientificMode)
+        assertFalse(viewModel.state.value.isHypMode)
+
+        viewModel.onAction(CalculatorAction.ToggleScientificMode)
+        assertTrue(viewModel.state.value.isScientificMode)
+        assertEquals(CalculatorTab.CALCULATOR, viewModel.state.value.activeTab)
+
+        viewModel.onAction(CalculatorAction.ToggleHypMode)
+        assertTrue(viewModel.state.value.isHypMode)
+
+        viewModel.onAction(CalculatorAction.ToggleHypMode)
+        assertFalse(viewModel.state.value.isHypMode)
+
+        viewModel.onAction(CalculatorAction.ToggleScientificMode)
+        assertFalse(viewModel.state.value.isScientificMode)
+    }
+
+    @Test
+    fun testReciprocalTrigBackspaceRemovesWholeToken() {
+        viewModel.onAction(CalculatorAction.ScientificFunction("csc("))
+        assertEquals("csc(", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Backspace)
+        assertEquals("", viewModel.state.value.expression)
+
+        viewModel.onAction(CalculatorAction.ScientificFunction("csch⁻¹("))
+        assertEquals("csch⁻¹(", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Backspace)
+        assertEquals("", viewModel.state.value.expression)
+    }
+
+    @Test
+    fun testReplaceExpressionSupportsPartialCutAndRejectsInvalidPaste() {
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.Operator("+"))
+        viewModel.onAction(CalculatorAction.Number("3"))
+        viewModel.onAction(CalculatorAction.Number("4"))
+        assertEquals("12 + 34", viewModel.state.value.expression)
+
+        // Partial cut removing "34" preserves "12 + "
+        viewModel.onAction(CalculatorAction.ReplaceExpression("12 + ", 5))
+        assertEquals("12 + ", viewModel.state.value.expression)
+        assertEquals(5, viewModel.state.value.cursorIndex)
+
+        // Invalid URL paste via native toolbar does not corrupt existing expression
+        viewModel.onAction(CalculatorAction.ReplaceExpression("12 + https://ote.co/atc", 26))
+        assertEquals("12 + ", viewModel.state.value.expression)
+
+        // Valid paste updates expression and cursor
+        viewModel.onAction(CalculatorAction.ReplaceExpression("12 + 1,000", 10))
+        assertEquals("12 + 1000", viewModel.state.value.expression)
+        assertEquals("1012", viewModel.state.value.previewResult)
+    }
+
+    @Test
+    fun testAnsTokenDefaultFallbackHistoryPrecisionNegativeAndBackspace() {
+        // 1. Default Ans is 0 when no calculation or history exists
+        viewModel.onAction(CalculatorAction.Answer)
+        assertEquals("Ans", viewModel.state.value.expression)
+        assertEquals("0", viewModel.state.value.previewResult)
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("0", viewModel.state.value.finalResult)
+
+        // 2. Full precision retention: 1 ÷ 3 -> Ans × 3 == 1
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.Operator("÷"))
+        viewModel.onAction(CalculatorAction.Number("3"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("0.333333333333", viewModel.state.value.finalResult)
+
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("3"))
+        viewModel.onAction(CalculatorAction.Answer)
+        assertEquals("3Ans", viewModel.state.value.expression)
+        assertEquals("1", viewModel.state.value.previewResult)
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("1", viewModel.state.value.finalResult)
+
+        // 3. Negative answer acts as bracketed (-5) for powers & implicit multiply
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Operator("−"))
+        viewModel.onAction(CalculatorAction.Number("5"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("-5", viewModel.state.value.finalResult)
+
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Answer)
+        viewModel.onAction(CalculatorAction.Operator("^"))
+        viewModel.onAction(CalculatorAction.Number("2"))
+        assertEquals("25", viewModel.state.value.previewResult)
+
+        // 4. Single backspace removes whole "Ans" token, and cursor snaps out of interior
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.Operator("+"))
+        viewModel.onAction(CalculatorAction.Answer)
+        assertEquals("2 + Ans", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.MoveCursor(5)) // between 'A' and 'n' -> snaps to start (4)
+        assertEquals(4, viewModel.state.value.cursorIndex)
+        viewModel.onAction(CalculatorAction.MoveCursor(7))
+        viewModel.onAction(CalculatorAction.Backspace)
+        assertEquals("2 + ", viewModel.state.value.expression)
+
+        // 5. Fallback to latest history entry on a fresh ViewModel
+        val freshViewModel = CalculatorViewModel(repository, CoroutineScope(Dispatchers.Unconfined))
+        freshViewModel.onAction(CalculatorAction.Answer)
+        assertEquals("-5", freshViewModel.state.value.previewResult)
+    }
+
+    @Test
+    fun testLogBaseYAndYthRootInputCursorAndBackspace() {
+        // log₂8 = 3 (enter 2 -> LogBaseY -> shows pending "log₂(" -> enter 8 -> =)
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        assertEquals("log₂(", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Number("8"))
+        assertEquals("log₂(8", viewModel.state.value.expression)
+        assertEquals("3", viewModel.state.value.previewResult)
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("3", viewModel.state.value.finalResult)
+
+        // Chaining after '=' just like + / ×: result (3) -> LogBaseY -> "log₃(" -> 9 -> = 2
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        assertEquals("log₃(", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Number("9"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("2", viewModel.state.value.finalResult)
+
+        // log₁₀1000 = 3
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        assertEquals("log₁₀(", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("3", viewModel.state.value.finalResult)
+
+        // log₂0.5 = -1
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.Decimal)
+        viewModel.onAction(CalculatorAction.Number("5"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("-1", viewModel.state.value.finalResult)
+
+        // log₁5 = Error and log₂(-4) = Error
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        viewModel.onAction(CalculatorAction.Number("5"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("Error", viewModel.state.value.errorMessage)
+
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        viewModel.onAction(CalculatorAction.Operator("−"))
+        viewModel.onAction(CalculatorAction.Number("4"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("Error", viewModel.state.value.errorMessage)
+
+        // ³√8 = 2, ⁴√16 = 2, ³√(-27) = -3
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("3"))
+        viewModel.onAction(CalculatorAction.YthRoot)
+        assertEquals("³√", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Number("8"))
+        assertEquals("2", viewModel.state.value.previewResult)
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("2", viewModel.state.value.finalResult)
+
+        // Chaining with × after '=' on ˣ√y result: 2 × 5 = 10
+        viewModel.onAction(CalculatorAction.Operator("×"))
+        viewModel.onAction(CalculatorAction.Number("5"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("10", viewModel.state.value.finalResult)
+
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("4"))
+        viewModel.onAction(CalculatorAction.YthRoot)
+        assertEquals("⁴√", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.Number("6"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("2", viewModel.state.value.finalResult)
+
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("3"))
+        viewModel.onAction(CalculatorAction.YthRoot)
+        viewModel.onAction(CalculatorAction.ParenthesisOpen)
+        viewModel.onAction(CalculatorAction.Operator("−"))
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.Number("7"))
+        viewModel.onAction(CalculatorAction.ParenthesisClose)
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("-3", viewModel.state.value.finalResult)
+
+        // ²√(-4) = Error and ⁰√5 = Error
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("2"))
+        viewModel.onAction(CalculatorAction.YthRoot)
+        viewModel.onAction(CalculatorAction.ParenthesisOpen)
+        viewModel.onAction(CalculatorAction.Operator("−"))
+        viewModel.onAction(CalculatorAction.Number("4"))
+        viewModel.onAction(CalculatorAction.ParenthesisClose)
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("Error", viewModel.state.value.errorMessage)
+
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.YthRoot)
+        assertEquals("⁰√", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Number("5"))
+        viewModel.onAction(CalculatorAction.Calculate)
+        assertEquals("Error", viewModel.state.value.errorMessage)
+
+        // Single backspace & cursor snapping on "log₁₀(" and "⁴√"
+        viewModel.onAction(CalculatorAction.ClearAll)
+        viewModel.onAction(CalculatorAction.Number("1"))
+        viewModel.onAction(CalculatorAction.Number("0"))
+        viewModel.onAction(CalculatorAction.LogBaseY)
+        assertEquals("log₁₀(", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.MoveCursor(2)) // interior snaps to 0
+        assertEquals(0, viewModel.state.value.cursorIndex)
+        viewModel.onAction(CalculatorAction.MoveCursor(6))
+        viewModel.onAction(CalculatorAction.Backspace)
+        assertEquals("", viewModel.state.value.expression)
+
+        viewModel.onAction(CalculatorAction.Number("4"))
+        viewModel.onAction(CalculatorAction.YthRoot)
+        assertEquals("⁴√", viewModel.state.value.expression)
+        viewModel.onAction(CalculatorAction.Backspace)
+        assertEquals("", viewModel.state.value.expression)
+    }
+
+    @Test
+    fun testIconShapeDetectorRoundVsSquareClassification() {
+        // Circle (4/4 corners outside) & Teardrop (3/4 corners outside) -> capsule buttons
+        assertTrue(IconShapeDetector.isRoundMaskFromCornerOutsideCount(4))
+        assertTrue(IconShapeDetector.isRoundMaskFromCornerOutsideCount(3))
+        // Squircle, rounded square, and sharp square (0..2 corners outside) -> rounded rectangle style
+        assertFalse(IconShapeDetector.isRoundMaskFromCornerOutsideCount(2))
+        assertFalse(IconShapeDetector.isRoundMaskFromCornerOutsideCount(1))
+        assertFalse(IconShapeDetector.isRoundMaskFromCornerOutsideCount(0))
     }
 }

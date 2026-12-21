@@ -66,9 +66,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.data.preferences.LocalNumberingSystem
+import com.calculator.app.ui.components.ToolTopBar
 import com.calculator.app.data.repository.CurrencyRateRepository
 import com.calculator.app.data.repository.CurrencyRateState
 import com.calculator.app.domain.format.NumberFormatter
@@ -79,6 +81,7 @@ import com.calculator.app.ui.components.ClipboardHelper
 import com.calculator.app.ui.components.ExpressionVisualTransformation
 import com.calculator.app.ui.components.NoSoftKeyboard
 import com.calculator.app.ui.theme.LocalCalculatorColors
+import com.calculator.app.ui.theme.dropdownColors
 import kotlinx.coroutines.launch
 
 enum class ActiveUnitField {
@@ -229,6 +232,8 @@ fun UnitConverterScreen(
             }
             isExampleValue = false
             Toast.makeText(context, "Pasted", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "No valid number in clipboard", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -293,26 +298,12 @@ fun UnitConverterScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = selectedCategory.displayName + " Converter",
-                        fontSize = if (isLandscape) 18.sp else 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.textPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = selectedCategory.displayName + " Converter",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -323,7 +314,7 @@ fun UnitConverterScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Category chips + Merged From/To card + Backgroundless Live Banner below
@@ -336,7 +327,8 @@ fun UnitConverterScreen(
                 ) {
                     CategoryChipsRow(
                         selectedCategory = selectedCategory,
-                        onSelectCategory = { selectedCategory = it }
+                        onSelectCategory = { selectedCategory = it },
+                        isLandscape = true
                     )
 
                     // Unified sleek merged From & To card with swap animation
@@ -355,7 +347,8 @@ fun UnitConverterScreen(
                         cursorIndex = inputCursorIndex,
                         onCursorChange = { inputCursorIndex = it },
                         onCut = ::handleCut,
-                        onPaste = ::handlePaste
+                        onPaste = ::handlePaste,
+                        isLandscape = true
                     )
 
                     // Sleek single-line live currency banner directly below "To" section, with NO background
@@ -413,7 +406,8 @@ fun UnitConverterScreen(
                 ) {
                     CategoryChipsRow(
                         selectedCategory = selectedCategory,
-                        onSelectCategory = { selectedCategory = it }
+                        onSelectCategory = { selectedCategory = it },
+                        isLandscape = false
                     )
 
                     // Unified sleek merged From & To card with swap animation
@@ -432,7 +426,8 @@ fun UnitConverterScreen(
                         cursorIndex = inputCursorIndex,
                         onCursorChange = { inputCursorIndex = it },
                         onCut = ::handleCut,
-                        onPaste = ::handlePaste
+                        onPaste = ::handlePaste,
+                        isLandscape = false
                     )
 
                     // Sleek single-line live currency banner directly below "To" section, with NO background
@@ -472,7 +467,8 @@ fun UnitConverterScreen(
 @Composable
 private fun CategoryChipsRow(
     selectedCategory: UnitCategory,
-    onSelectCategory: (UnitCategory) -> Unit
+    onSelectCategory: (UnitCategory) -> Unit,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
 
@@ -488,15 +484,22 @@ private fun CategoryChipsRow(
                 label = {
                     Text(
                         text = category.displayName,
-                        fontSize = 13.5.sp,
+                        fontSize = if (isLandscape) 12.sp else 13.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                     )
                 },
+                modifier = if (isLandscape) Modifier.height(32.dp) else Modifier,
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = colors.operatorKeyBg,
                     selectedLabelColor = colors.operatorKeyText,
-                    containerColor = colors.surface,
-                    labelColor = colors.textSecondary
+                    containerColor = colors.functionKeyBg,
+                    labelColor = colors.functionKeyText
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = colors.textSecondary.copy(alpha = 0.18f),
+                    selectedBorderColor = colors.operatorKeyText.copy(alpha = 0.45f)
                 ),
                 shape = RoundedCornerShape(20.dp)
             )
@@ -521,6 +524,7 @@ private fun MergedConversionCard(
     onCursorChange: ((Int) -> Unit)? = null,
     onCut: (() -> Unit)? = null,
     onPaste: ((String) -> Unit)? = null,
+    isLandscape: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalculatorColors.current
@@ -570,7 +574,7 @@ private fun MergedConversionCard(
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = if (isLandscape) 10.dp else 14.dp, vertical = if (isLandscape) 4.dp else 8.dp)) {
             // FROM ROW with Swap Motion
             Box(
                 modifier = Modifier
@@ -604,7 +608,8 @@ private fun MergedConversionCard(
                     onCut = if (activeTarget == ActiveUnitField.FROM) onCut else null,
                     onPaste = if (activeTarget == ActiveUnitField.FROM) onPaste else null,
                     cursorIndex = if (activeTarget == ActiveUnitField.FROM) cursorIndex else 0,
-                    onCursorChange = if (activeTarget == ActiveUnitField.FROM) onCursorChange else null
+                    onCursorChange = if (activeTarget == ActiveUnitField.FROM) onCursorChange else null,
+                    isLandscape = isLandscape
                 )
             }
 
@@ -612,7 +617,7 @@ private fun MergedConversionCard(
             HorizontalDivider(
                 color = colors.textSecondary.copy(alpha = 0.12f),
                 thickness = 1.dp,
-                modifier = Modifier.padding(vertical = 4.dp)
+                modifier = Modifier.padding(vertical = if (isLandscape) 2.dp else 4.dp)
             )
 
             // TO ROW with Swap Motion
@@ -643,7 +648,8 @@ private fun MergedConversionCard(
                     onCut = if (activeTarget == ActiveUnitField.TO) onCut else null,
                     onPaste = if (activeTarget == ActiveUnitField.TO) onPaste else null,
                     cursorIndex = if (activeTarget == ActiveUnitField.TO) cursorIndex else 0,
-                    onCursorChange = if (activeTarget == ActiveUnitField.TO) onCursorChange else null
+                    onCursorChange = if (activeTarget == ActiveUnitField.TO) onCursorChange else null,
+                    isLandscape = isLandscape
                 )
             }
         }
@@ -663,7 +669,8 @@ private fun ConversionUnitRow(
     onCut: (() -> Unit)? = null,
     onPaste: ((String) -> Unit)? = null,
     cursorIndex: Int = 0,
-    onCursorChange: ((Int) -> Unit)? = null
+    onCursorChange: ((Int) -> Unit)? = null,
+    isLandscape: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = LocalCalculatorColors.current
@@ -702,7 +709,7 @@ private fun ConversionUnitRow(
                     focusRequester.requestFocus()
                 } catch (_: Throwable) {}
             })
-            .padding(vertical = 3.dp)
+            .padding(vertical = if (isLandscape) 1.dp else 3.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -711,14 +718,14 @@ private fun ConversionUnitRow(
         ) {
             Text(
                 text = label,
-                fontSize = 13.5.sp,
+                fontSize = if (isLandscape) 12.sp else 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isActive) colors.operatorKeyText else colors.textSecondary
             )
-            UnitDropdownPicker(units = units, selectedUnit = unit, onSelect = onSelectUnit)
+            UnitDropdownPicker(units = units, selectedUnit = unit, onSelect = onSelectUnit, isLandscape = isLandscape)
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(if (isLandscape) 2.dp else 4.dp))
 
         Row(
             modifier = Modifier
@@ -728,7 +735,7 @@ private fun ConversionUnitRow(
                     if (isActive) colors.operatorKeyBg.copy(alpha = 0.25f)
                     else colors.background.copy(alpha = 0.6f)
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (isLandscape) 10.dp else 12.dp, vertical = if (isLandscape) 4.dp else 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -742,8 +749,15 @@ private fun ConversionUnitRow(
                                     if (newValue.text.isEmpty()) {
                                         onCut?.invoke()
                                     } else {
-                                        onPaste?.invoke(newValue.text)
+                                        val clip = ClipboardHelper.getClipboardText(context)
+                                        val textToPaste = if (!clip.isNullOrBlank()) clip else newValue.text
+                                        onPaste?.invoke(textToPaste)
                                     }
+                                    textFieldValue = TextFieldValue(
+                                        text = displayValue,
+                                        selection = TextRange(cursorIndex.coerceIn(0, displayValue.length))
+                                    )
+                                    return@BasicTextField
                                 } else if (newValue.selection.start != cursorIndex) {
                                     onCursorChange?.invoke(newValue.selection.start)
                                 }
@@ -751,7 +765,7 @@ private fun ConversionUnitRow(
                             },
                             singleLine = true,
                             textStyle = TextStyle(
-                                fontSize = 24.sp,
+                                fontSize = if (isLandscape) 19.sp else 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textPrimary
                             ),
@@ -767,7 +781,7 @@ private fun ConversionUnitRow(
                                     if (displayValue.isEmpty()) {
                                         Text(
                                             text = "0",
-                                            fontSize = 24.sp,
+                                            fontSize = if (isLandscape) 19.sp else 24.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = colors.textSecondary.copy(alpha = 0.5f)
                                         )
@@ -783,7 +797,7 @@ private fun ConversionUnitRow(
                 } else {
                     Text(
                         text = formattedDisplay,
-                        fontSize = 24.sp,
+                        fontSize = if (isLandscape) 19.sp else 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.operatorKeyText,
                         maxLines = 1,
@@ -794,20 +808,20 @@ private fun ConversionUnitRow(
 
                 Text(
                     text = "${unit.name} (${unit.symbol})",
-                    fontSize = 12.5.sp,
+                    fontSize = if (isLandscape) 11.sp else 12.5.sp,
                     color = colors.textSecondary
                 )
             }
 
             IconButton(
                 onClick = onCopy,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(if (isLandscape) 24.dp else 28.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.ContentCopy,
                     contentDescription = "Copy",
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(if (isLandscape) 14.dp else 16.dp)
                 )
             }
         }
@@ -899,7 +913,8 @@ private fun copyText(context: Context, text: String, label: String) {
 fun UnitDropdownPicker(
     units: List<UnitItem>,
     selectedUnit: UnitItem,
-    onSelect: (UnitItem) -> Unit
+    onSelect: (UnitItem) -> Unit,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     var expanded by remember { mutableStateOf(false) }
@@ -907,20 +922,26 @@ fun UnitDropdownPicker(
     Box {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = colors.operatorKeyBg.copy(alpha = 0.35f),
-            border = BorderStroke(1.dp, colors.operatorKeyText.copy(alpha = 0.35f)),
+            color = if (expanded) colors.operatorKeyBg else colors.functionKeyBg,
+            border = BorderStroke(
+                1.dp,
+                if (expanded) colors.operatorKeyText.copy(alpha = 0.5f) else colors.textSecondary.copy(alpha = 0.18f)
+            ),
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .clickable { expanded = true }
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (isLandscape) 8.dp else 10.dp,
+                    vertical = if (isLandscape) 2.5.dp else 5.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 6.dp)
             ) {
                 Text(
                     text = selectedUnit.name,
-                    fontSize = 13.5.sp,
+                    fontSize = if (isLandscape) 12.sp else 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -933,29 +954,34 @@ fun UnitDropdownPicker(
                 ) {
                     Text(
                         text = selectedUnit.symbol,
-                        fontSize = 12.sp,
+                        fontSize = if (isLandscape) 10.5.sp else 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.operatorKeyText,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (isLandscape) 5.dp else 6.dp,
+                            vertical = if (isLandscape) 1.dp else 2.dp
+                        )
                     )
                 }
                 Icon(
                     imageVector = Icons.Default.ArrowDropDown,
                     contentDescription = "Select unit",
                     tint = colors.operatorKeyText,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isLandscape) 16.dp else 18.dp)
                 )
             }
         }
 
+        val dropdownColors = colors.dropdownColors()
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            offset = DpOffset(0.dp, 8.dp),
             shape = RoundedCornerShape(18.dp),
-            containerColor = colors.surface,
-            tonalElevation = 8.dp,
+            containerColor = dropdownColors.containerBg,
+            tonalElevation = 0.dp,
             shadowElevation = 16.dp,
-            border = BorderStroke(1.dp, colors.operatorKeyBg.copy(alpha = 0.5f)),
+            border = BorderStroke(1.dp, dropdownColors.borderColor),
             modifier = Modifier
                 .widthIn(min = 230.dp, max = 290.dp)
                 .heightIn(max = 380.dp)
@@ -976,14 +1002,14 @@ fun UnitDropdownPicker(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = if (isSelected) colors.operatorKeyBg else colors.background,
+                                    color = if (isSelected) colors.equalsKeyBg else dropdownColors.itemBg,
                                     modifier = Modifier.widthIn(min = 36.dp)
                                 ) {
                                     Text(
                                         text = unit.symbol,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) colors.operatorKeyText else colors.textSecondary,
+                                        color = if (isSelected) colors.equalsKeyText else colors.textPrimary,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                     )
@@ -1015,7 +1041,7 @@ fun UnitDropdownPicker(
                     modifier = Modifier
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) colors.operatorKeyBg.copy(alpha = 0.25f) else Color.Transparent)
+                        .background(if (isSelected) dropdownColors.itemBg else Color.Transparent)
                 )
             }
         }

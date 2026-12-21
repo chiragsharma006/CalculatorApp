@@ -41,13 +41,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.data.preferences.LocalNumberingSystem
+import com.calculator.app.ui.components.ToolTopBar
 import com.calculator.app.domain.format.NumberFormatter
 import com.calculator.app.domain.tools.DiscountResult
 import com.calculator.app.ui.components.ClipboardHelper
@@ -94,15 +98,12 @@ fun LoanEmiScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("Loan & EMI Calculator", fontSize = if (isLandscape) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Loan & EMI Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -112,7 +113,7 @@ fun LoanEmiScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Inputs
@@ -121,7 +122,7 @@ fun LoanEmiScreen(
                         .weight(0.48f)
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LoanEmiInputCard(
                         principalStr = principalStr,
@@ -132,7 +133,8 @@ fun LoanEmiScreen(
                         onYearsChange = { yearsStr = it },
                         monthsStr = monthsStr,
                         onMonthsChange = { monthsStr = it },
-                        tenureMonths = tenureMonths
+                        tenureMonths = tenureMonths,
+                        isLandscape = true
                     )
                 }
 
@@ -145,7 +147,7 @@ fun LoanEmiScreen(
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    LoanEmiResultCard(result = result, principal = principal)
+                    LoanEmiResultCard(result = result, principal = principal, isLandscape = true)
                 }
             }
         } else {
@@ -188,7 +190,8 @@ private fun LoanEmiInputCard(
     onYearsChange: (String) -> Unit,
     monthsStr: String,
     onMonthsChange: (String) -> Unit,
-    tenureMonths: Int
+    tenureMonths: Int,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     val yearsNum = yearsStr.toIntOrNull() ?: 0
@@ -196,33 +199,35 @@ private fun LoanEmiInputCard(
 
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(if (isLandscape) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 14.dp)
         ) {
             FinanceInputField(
                 label = "Loan Amount (Principal)",
                 value = principalStr,
                 onValueChange = onPrincipalChange,
-                prefix = "₹"
+                prefix = "₹",
+                isLandscape = isLandscape
             )
 
             FinanceInputField(
                 label = "Annual Interest Rate (%)",
                 value = rateStr,
                 onValueChange = onRateChange,
-                suffix = "%"
+                suffix = "%",
+                isLandscape = isLandscape
             )
 
             // Sleek Inner Divider
             HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.12f), thickness = 1.dp)
 
             // Tenure Section with Years and Months Together
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -230,7 +235,7 @@ private fun LoanEmiInputCard(
                 ) {
                     Text(
                         text = "Loan Tenure (Years & Months)",
-                        fontSize = 12.sp,
+                        fontSize = if (isLandscape) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
                     )
@@ -242,7 +247,7 @@ private fun LoanEmiInputCard(
                     }.trim()
                     Text(
                         text = summaryText,
-                        fontSize = 11.sp,
+                        fontSize = if (isLandscape) 10.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.operatorKeyText
                     )
@@ -258,7 +263,8 @@ private fun LoanEmiInputCard(
                         onValueChange = onYearsChange,
                         keyboardType = KeyboardType.Number,
                         suffix = "Yr",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        isLandscape = isLandscape
                     )
                     FinanceInputField(
                         label = "Months",
@@ -266,7 +272,8 @@ private fun LoanEmiInputCard(
                         onValueChange = onMonthsChange,
                         keyboardType = KeyboardType.Number,
                         suffix = "Mo",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        isLandscape = isLandscape
                     )
                 }
 
@@ -279,25 +286,25 @@ private fun LoanEmiInputCard(
                     items(tenurePresets) { yr ->
                         val isSelected = yearsNum == yr && monthsNum == 0
                         Surface(
-                            color = if (isSelected) colors.operatorKeyBg else colors.background.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) colors.operatorKeyBg else colors.functionKeyBg,
+                            shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(
                                 if (isSelected) 1.5.dp else 1.dp,
                                 if (isSelected) colors.operatorKeyText else colors.textSecondary.copy(alpha = 0.15f)
                             ),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     onYearsChange(yr.toString())
                                     onMonthsChange("0")
                                 }
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
+                            Box(modifier = Modifier.padding(horizontal = if (isLandscape) 8.dp else 11.dp, vertical = if (isLandscape) 5.dp else 7.dp)) {
                                 Text(
                                     text = "$yr Yr",
-                                    fontSize = 12.sp,
+                                    fontSize = if (isLandscape) 11.sp else 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colors.operatorKeyText else colors.textSecondary
+                                    color = if (isSelected) colors.operatorKeyText else colors.functionKeyText
                                 )
                             }
                         }
@@ -309,35 +316,41 @@ private fun LoanEmiInputCard(
 }
 
 @Composable
-private fun LoanEmiResultCard(result: LoanEmiResult, principal: Double) {
+private fun LoanEmiResultCard(result: LoanEmiResult, principal: Double, isLandscape: Boolean = false) {
     val colors = LocalCalculatorColors.current
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(if (isLandscape) 12.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 14.dp)
         ) {
-            Text(text = "Monthly EMI", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
-            Text(text = formatFinance(result.monthlyEmi), fontSize = 32.sp, fontWeight = FontWeight.Bold, color = colors.operatorKeyText)
+            Text(text = "Monthly EMI", fontSize = if (isLandscape) 12.sp else 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
+            Text(text = formatFinance(result.monthlyEmi), fontSize = if (isLandscape) 24.sp else 32.sp, fontWeight = FontWeight.Bold, color = colors.operatorKeyText)
 
             HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.15f))
 
-            FinanceResultRow(label = "Principal Amount", value = formatFinance(principal))
-            FinanceResultRow(label = "Total Interest", value = formatFinance(result.totalInterest), valueColor = Color(0xFFEF4444))
-            FinanceResultRow(label = "Total Payment (Principal + Interest)", value = formatFinance(result.totalPayment), isBold = true)
+            FinanceResultRow(label = "Principal Amount", value = formatFinance(principal), isLandscape = isLandscape)
+            FinanceResultRow(label = "Total Interest", value = formatFinance(result.totalInterest), valueColor = Color(0xFFEF4444), isLandscape = isLandscape)
+            FinanceResultRow(
+                label = "Total Payment",
+                subtitle = "Principal + Interest",
+                value = formatFinance(result.totalPayment),
+                isBold = true,
+                isLandscape = isLandscape
+            )
 
             if (result.totalPayment > 0) {
-                Column(modifier = Modifier.padding(top = 6.dp)) {
-                    Text(text = "Payment Breakdown", fontSize = 12.sp, color = colors.textSecondary, modifier = Modifier.padding(bottom = 6.dp))
+                Column(modifier = Modifier.padding(top = if (isLandscape) 2.dp else 6.dp)) {
+                    Text(text = "Payment Breakdown", fontSize = if (isLandscape) 10.sp else 12.sp, color = colors.textSecondary, modifier = Modifier.padding(bottom = 4.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .height(if (isLandscape) 8.dp else 10.dp)
+                            .clip(RoundedCornerShape(4.dp))
                     ) {
                         Box(
                             modifier = Modifier
@@ -355,11 +368,11 @@ private fun LoanEmiResultCard(result: LoanEmiResult, principal: Double) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp),
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "Principal: ${(result.principalRatio * 100).toInt()}%", fontSize = 11.sp, color = colors.operatorKeyText)
-                        Text(text = "Interest: ${(result.interestRatio * 100).toInt()}%", fontSize = 11.sp, color = Color(0xFFEF4444))
+                        Text(text = "Principal: ${(result.principalRatio * 100).toInt()}%", fontSize = 10.sp, color = colors.operatorKeyText)
+                        Text(text = "Interest: ${(result.interestRatio * 100).toInt()}%", fontSize = 10.sp, color = Color(0xFFEF4444))
                     }
                 }
             }
@@ -404,15 +417,12 @@ fun InvestmentSipScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("Investment & SIP", fontSize = if (isLandscape) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Investment & SIP",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -422,7 +432,7 @@ fun InvestmentSipScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Inputs
@@ -431,9 +441,9 @@ fun InvestmentSipScreen(
                         .weight(0.48f)
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SipModeSelector(isSipMode = isSipMode, onToggle = { isSipMode = it })
+                    SipModeSelector(isSipMode = isSipMode, onToggle = { isSipMode = it }, isLandscape = true)
                     SipInputCard(
                         isSipMode = isSipMode,
                         investmentStr = investmentStr,
@@ -444,7 +454,8 @@ fun InvestmentSipScreen(
                         onYearsChange = { yearsStr = it },
                         monthsStr = monthsStr,
                         onMonthsChange = { monthsStr = it },
-                        totalMonths = totalMonths
+                        totalMonths = totalMonths,
+                        isLandscape = true
                     )
                 }
 
@@ -457,7 +468,7 @@ fun InvestmentSipScreen(
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    SipResultCard(result = result)
+                    SipResultCard(result = result, isLandscape = true)
                 }
             }
         } else {
@@ -495,11 +506,11 @@ fun InvestmentSipScreen(
 }
 
 @Composable
-private fun SipModeSelector(isSipMode: Boolean, onToggle: (Boolean) -> Unit) {
+private fun SipModeSelector(isSipMode: Boolean, onToggle: (Boolean) -> Unit, isLandscape: Boolean = false) {
     val colors = LocalCalculatorColors.current
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -515,7 +526,8 @@ private fun SipModeSelector(isSipMode: Boolean, onToggle: (Boolean) -> Unit) {
                 isSelected = isSipMode,
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                 onClick = { onToggle(true) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                isLandscape = isLandscape
             )
             SipSegmentTab(
                 title = "Lump Sum",
@@ -523,7 +535,8 @@ private fun SipModeSelector(isSipMode: Boolean, onToggle: (Boolean) -> Unit) {
                 isSelected = !isSipMode,
                 icon = Icons.Default.Savings,
                 onClick = { onToggle(false) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                isLandscape = isLandscape
             )
         }
     }
@@ -536,7 +549,8 @@ private fun SipSegmentTab(
     isSelected: Boolean,
     icon: ImageVector,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     val bgColor by animateColorAsState(
@@ -566,36 +580,36 @@ private fun SipSegmentTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 10.dp, horizontal = 12.dp),
+                .padding(vertical = if (isLandscape) 6.dp else 10.dp, horizontal = if (isLandscape) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(if (isLandscape) 20.dp else 24.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) colors.operatorKeyText.copy(alpha = 0.15f) else colors.background.copy(alpha = 0.4f)),
+                    .background(if (isSelected) colors.operatorKeyText.copy(alpha = 0.15f) else colors.functionKeyBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(if (isLandscape) 12.dp else 14.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(if (isLandscape) 4.dp else 8.dp))
             Column {
                 Text(
                     text = title,
-                    fontSize = 13.sp,
+                    fontSize = if (isLandscape) 11.sp else 13.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                     color = contentColor,
                     maxLines = 1
                 )
                 Text(
                     text = subtitle,
-                    fontSize = 10.sp,
+                    fontSize = if (isLandscape) 9.sp else 10.sp,
                     fontWeight = FontWeight.Normal,
                     color = subColor,
                     maxLines = 1
@@ -616,7 +630,8 @@ private fun SipInputCard(
     onYearsChange: (String) -> Unit,
     monthsStr: String,
     onMonthsChange: (String) -> Unit,
-    totalMonths: Int
+    totalMonths: Int,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     val yearsNum = yearsStr.toIntOrNull() ?: 0
@@ -624,28 +639,30 @@ private fun SipInputCard(
 
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(if (isLandscape) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 14.dp)
         ) {
             FinanceInputField(
                 label = if (isSipMode) "Monthly Investment" else "Total Investment (Lump Sum)",
                 value = investmentStr,
                 onValueChange = onInvestmentChange,
-                prefix = "₹"
+                prefix = "₹",
+                isLandscape = isLandscape
             )
 
             // Return rate with quick pills
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 6.dp)) {
                 FinanceInputField(
                     label = "Expected Annual Return Rate (%)",
                     value = rateStr,
                     onValueChange = onRateChange,
-                    suffix = "%"
+                    suffix = "%",
+                    isLandscape = isLandscape
                 )
 
                 val returnPresets = listOf("8", "10", "12", "15", "18")
@@ -656,24 +673,24 @@ private fun SipInputCard(
                     returnPresets.forEach { preset ->
                         val isSelected = rateStr == preset
                         Surface(
-                            color = if (isSelected) colors.operatorKeyBg else colors.background.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) colors.operatorKeyBg else colors.functionKeyBg,
+                            shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(
                                 if (isSelected) 1.5.dp else 1.dp,
                                 if (isSelected) colors.operatorKeyText else colors.textSecondary.copy(alpha = 0.15f)
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .height(if (isLandscape) 28.dp else 36.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { onRateChange(preset) }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "$preset%",
-                                    fontSize = 12.sp,
+                                    fontSize = if (isLandscape) 11.sp else 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colors.operatorKeyText else colors.textSecondary
+                                    color = if (isSelected) colors.operatorKeyText else colors.functionKeyText
                                 )
                             }
                         }
@@ -685,7 +702,7 @@ private fun SipInputCard(
             HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.12f), thickness = 1.dp)
 
             // Time Period Section with Years and Months Together
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -693,7 +710,7 @@ private fun SipInputCard(
                 ) {
                     Text(
                         text = "Time Period (Years & Months)",
-                        fontSize = 12.sp,
+                        fontSize = if (isLandscape) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
                     )
@@ -705,7 +722,7 @@ private fun SipInputCard(
                     }.trim()
                     Text(
                         text = summaryText,
-                        fontSize = 11.sp,
+                        fontSize = if (isLandscape) 10.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.operatorKeyText
                     )
@@ -721,7 +738,8 @@ private fun SipInputCard(
                         onValueChange = onYearsChange,
                         keyboardType = KeyboardType.Number,
                         suffix = "Yr",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        isLandscape = isLandscape
                     )
                     FinanceInputField(
                         label = "Months",
@@ -729,7 +747,8 @@ private fun SipInputCard(
                         onValueChange = onMonthsChange,
                         keyboardType = KeyboardType.Number,
                         suffix = "Mo",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        isLandscape = isLandscape
                     )
                 }
 
@@ -742,25 +761,25 @@ private fun SipInputCard(
                     items(periodPresets) { yr ->
                         val isSelected = yearsNum == yr && monthsNum == 0
                         Surface(
-                            color = if (isSelected) colors.operatorKeyBg else colors.background.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) colors.operatorKeyBg else colors.functionKeyBg,
+                            shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(
                                 if (isSelected) 1.5.dp else 1.dp,
                                 if (isSelected) colors.operatorKeyText else colors.textSecondary.copy(alpha = 0.15f)
                             ),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     onYearsChange(yr.toString())
                                     onMonthsChange("0")
                                 }
                         ) {
-                            Box(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
+                            Box(modifier = Modifier.padding(horizontal = if (isLandscape) 8.dp else 11.dp, vertical = if (isLandscape) 5.dp else 7.dp)) {
                                 Text(
                                     text = "$yr Yr",
-                                    fontSize = 12.sp,
+                                    fontSize = if (isLandscape) 11.sp else 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colors.operatorKeyText else colors.textSecondary
+                                    color = if (isSelected) colors.operatorKeyText else colors.functionKeyText
                                 )
                             }
                         }
@@ -772,33 +791,33 @@ private fun SipInputCard(
 }
 
 @Composable
-private fun SipResultCard(result: SipResult) {
+private fun SipResultCard(result: SipResult, isLandscape: Boolean = false) {
     val colors = LocalCalculatorColors.current
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(if (isLandscape) 12.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 14.dp)
         ) {
-            Text(text = "Expected Total Future Value", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
-            Text(text = formatFinance(result.totalValue), fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+            Text(text = "Expected Total Future Value", fontSize = if (isLandscape) 12.sp else 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
+            Text(text = formatFinance(result.totalValue), fontSize = if (isLandscape) 24.sp else 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
 
             HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.15f))
 
-            FinanceResultRow(label = "Total Invested", value = formatFinance(result.totalInvested))
-            FinanceResultRow(label = "Estimated Returns (Wealth Gain)", value = formatFinance(result.estimatedReturns), valueColor = Color(0xFF10B981))
+            FinanceResultRow(label = "Total Invested", value = formatFinance(result.totalInvested), isLandscape = isLandscape)
+            FinanceResultRow(label = "Estimated Returns (Wealth Gain)", value = formatFinance(result.estimatedReturns), valueColor = Color(0xFF10B981), isLandscape = isLandscape)
 
             if (result.totalValue > 0) {
-                Column(modifier = Modifier.padding(top = 6.dp)) {
+                Column(modifier = Modifier.padding(top = if (isLandscape) 2.dp else 6.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .height(if (isLandscape) 8.dp else 10.dp)
+                            .clip(RoundedCornerShape(4.dp))
                     ) {
                         Box(
                             modifier = Modifier
@@ -816,11 +835,11 @@ private fun SipResultCard(result: SipResult) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp),
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "Invested: ${(result.investedRatio * 100).toInt()}%", fontSize = 11.sp, color = colors.operatorKeyText)
-                        Text(text = "Gain: ${(result.returnsRatio * 100).toInt()}%", fontSize = 11.sp, color = Color(0xFF10B981))
+                        Text(text = "Invested: ${(result.investedRatio * 100).toInt()}%", fontSize = 10.sp, color = colors.operatorKeyText)
+                        Text(text = "Gain: ${(result.returnsRatio * 100).toInt()}%", fontSize = 10.sp, color = Color(0xFF10B981))
                     }
                 }
             }
@@ -857,15 +876,12 @@ fun GstCalculatorScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("GST Calculator", fontSize = if (isLandscape) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "GST Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -875,7 +891,7 @@ fun GstCalculatorScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Inputs
@@ -1019,7 +1035,7 @@ private fun GstSegmentTab(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) colors.operatorKeyText.copy(alpha = 0.15f) else colors.background.copy(alpha = 0.4f)),
+                    .background(if (isSelected) colors.operatorKeyText.copy(alpha = 0.15f) else colors.functionKeyBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1207,7 +1223,7 @@ private fun GstInputCard(
                     standardSlabs.forEach { slab ->
                         val isSelected = gstRateStr == slab
                         Surface(
-                            color = if (isSelected) colors.operatorKeyBg else colors.background.copy(alpha = 0.6f),
+                            color = if (isSelected) colors.operatorKeyBg else colors.functionKeyBg,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(
                                 if (isSelected) 1.5.dp else 1.dp,
@@ -1224,7 +1240,7 @@ private fun GstInputCard(
                                     text = "$slab%",
                                     fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colors.operatorKeyText else colors.textSecondary
+                                    color = if (isSelected) colors.operatorKeyText else colors.functionKeyText
                                 )
                             }
                         }
@@ -1382,15 +1398,12 @@ fun DiscountCalculatorScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("Discount Calculator", fontSize = if (isLandscape) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Discount Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -1400,7 +1413,7 @@ fun DiscountCalculatorScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Inputs
@@ -1417,7 +1430,8 @@ fun DiscountCalculatorScreen(
                         onDiscountChange = { discountPercentStr = it },
                         extraDiscountStr = extraDiscountStr,
                         onExtraDiscountChange = { extraDiscountStr = it },
-                        quickDiscounts = quickDiscounts
+                        quickDiscounts = quickDiscounts,
+                        isLandscape = true
                     )
                 }
 
@@ -1430,7 +1444,7 @@ fun DiscountCalculatorScreen(
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
                 ) {
-                    DiscountResultCard(result = result)
+                    DiscountResultCard(result = result, isLandscape = true)
                 }
             }
         } else {
@@ -1469,28 +1483,30 @@ private fun DiscountInputCard(
     onDiscountChange: (String) -> Unit,
     extraDiscountStr: String,
     onExtraDiscountChange: (String) -> Unit,
-    quickDiscounts: List<String>
+    quickDiscounts: List<String>,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.padding(if (isLandscape) 10.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 14.dp)
         ) {
             FinanceInputField(
                 label = "Original Price",
                 value = originalPriceStr,
                 onValueChange = onOriginalPriceChange,
-                prefix = "₹"
+                prefix = "₹",
+                isLandscape = isLandscape
             )
 
             // Sleek Quick Discount Pills Row
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1498,13 +1514,13 @@ private fun DiscountInputCard(
                 ) {
                     Text(
                         text = "Quick Discount Rate",
-                        fontSize = 12.sp,
+                        fontSize = if (isLandscape) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
                     )
                     Text(
                         text = "$discountPercentStr% Selected",
-                        fontSize = 11.sp,
+                        fontSize = if (isLandscape) 10.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.operatorKeyText
                     )
@@ -1517,24 +1533,24 @@ private fun DiscountInputCard(
                     quickDiscounts.forEach { discount ->
                         val isSelected = discountPercentStr == discount
                         Surface(
-                            color = if (isSelected) colors.operatorKeyBg else colors.background.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) colors.operatorKeyBg else colors.functionKeyBg,
+                            shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(
                                 if (isSelected) 1.5.dp else 1.dp,
                                 if (isSelected) colors.operatorKeyText else colors.textSecondary.copy(alpha = 0.15f)
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .height(if (isLandscape) 28.dp else 38.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable { onDiscountChange(discount) }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "$discount%",
-                                    fontSize = 12.sp,
+                                    fontSize = if (isLandscape) 11.sp else 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colors.operatorKeyText else colors.textSecondary
+                                    color = if (isSelected) colors.operatorKeyText else colors.functionKeyText
                                 )
                             }
                         }
@@ -1554,14 +1570,16 @@ private fun DiscountInputCard(
                     value = discountPercentStr,
                     onValueChange = onDiscountChange,
                     suffix = "%",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isLandscape = isLandscape
                 )
                 FinanceInputField(
                     label = "Extra Discount",
                     value = extraDiscountStr,
                     onValueChange = onExtraDiscountChange,
                     suffix = "%",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isLandscape = isLandscape
                 )
             }
         }
@@ -1569,26 +1587,26 @@ private fun DiscountInputCard(
 }
 
 @Composable
-private fun DiscountResultCard(result: DiscountResult) {
+private fun DiscountResultCard(result: DiscountResult, isLandscape: Boolean = false) {
     val colors = LocalCalculatorColors.current
     Surface(
         color = colors.surface,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isLandscape) 12.dp else 16.dp),
         border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(if (isLandscape) 12.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 12.dp)
         ) {
-            Text(text = "Final Price to Pay", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
-            Text(text = formatFinance(result.finalPrice), fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+            Text(text = "Final Price to Pay", fontSize = if (isLandscape) 12.sp else 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
+            Text(text = formatFinance(result.finalPrice), fontSize = if (isLandscape) 24.sp else 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
 
             HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.15f))
 
-            FinanceResultRow(label = "Original Price", value = formatFinance(result.originalPrice))
-            FinanceResultRow(label = "You Save", value = formatFinance(result.totalSavings), valueColor = Color(0xFF10B981), isBold = true)
-            FinanceResultRow(label = "Effective Discount", value = "${String.format("%.1f", result.effectiveDiscountPercent)}%")
+            FinanceResultRow(label = "Original Price", value = formatFinance(result.originalPrice), isLandscape = isLandscape)
+            FinanceResultRow(label = "You Save", value = formatFinance(result.totalSavings), valueColor = Color(0xFF10B981), isBold = true, isLandscape = isLandscape)
+            FinanceResultRow(label = "Effective Discount", value = "${String.format("%.1f", result.effectiveDiscountPercent)}%", isLandscape = isLandscape)
         }
     }
 }
@@ -1604,7 +1622,8 @@ private fun FinanceInputField(
     keyboardType: KeyboardType = KeyboardType.Decimal,
     prefix: String? = null,
     suffix: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     val context = LocalContext.current
@@ -1613,17 +1632,27 @@ private fun FinanceInputField(
     var showActionPopup by remember { mutableStateOf(false) }
     var actionPopupOffset by remember { mutableStateOf(Offset.Zero) }
 
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
+    }
+
+    LaunchedEffect(value) {
+        if (textFieldValue.text != value) {
+            textFieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+        }
+    }
+
     Column(modifier = modifier) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = if (isLandscape) 11.sp else 12.sp,
             fontWeight = FontWeight.Medium,
             color = colors.textSecondary,
-            modifier = Modifier.padding(bottom = 6.dp)
+            modifier = Modifier.padding(bottom = if (isLandscape) 3.dp else 6.dp)
         )
         Surface(
             color = colors.background.copy(alpha = 0.6f),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(if (isLandscape) 10.dp else 12.dp),
             border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.2f)),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1640,21 +1669,25 @@ private fun FinanceInputField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(
+                        horizontal = if (isLandscape) 10.dp else 14.dp,
+                        vertical = if (isLandscape) 6.dp else 10.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (prefix != null) {
                     Text(
                         text = prefix,
-                        fontSize = 18.sp,
+                        fontSize = if (isLandscape) 15.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.operatorKeyText,
                         modifier = Modifier.padding(end = 6.dp)
                     )
                 }
                 BasicTextField(
-                    value = value,
-                    onValueChange = { input ->
+                    value = textFieldValue,
+                    onValueChange = { newTfv ->
+                        val input = newTfv.text
                         if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
                             if (isExampleValue && input.isNotEmpty() && input != value) {
                                 isExampleValue = false
@@ -1665,9 +1698,15 @@ private fun FinanceInputField(
                                 } else {
                                     input
                                 }
-                                onValueChange(newText.ifEmpty { input })
+                                val resultText = newText.ifEmpty { input }
+                                textFieldValue = TextFieldValue(
+                                    text = resultText,
+                                    selection = TextRange(resultText.length)
+                                )
+                                onValueChange(resultText)
                             } else {
                                 isExampleValue = false
+                                textFieldValue = newTfv
                                 onValueChange(input)
                             }
                         }
@@ -1675,7 +1714,7 @@ private fun FinanceInputField(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                     textStyle = TextStyle(
-                        fontSize = 16.sp,
+                        fontSize = if (isLandscape) 14.sp else 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary
                     ),
@@ -1691,7 +1730,7 @@ private fun FinanceInputField(
                 if (formattedBadge != null) {
                     Text(
                         text = "($formattedBadge)",
-                        fontSize = 12.sp,
+                        fontSize = if (isLandscape) 10.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.operatorKeyText.copy(alpha = 0.85f),
                         modifier = Modifier.padding(end = 4.dp)
@@ -1700,7 +1739,7 @@ private fun FinanceInputField(
                 if (suffix != null) {
                     Text(
                         text = suffix,
-                        fontSize = 13.sp,
+                        fontSize = if (isLandscape) 12.sp else 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.operatorKeyText,
                         modifier = Modifier.padding(start = 4.dp)
@@ -1778,8 +1817,10 @@ private fun FinanceInputField(
 private fun FinanceResultRow(
     label: String,
     value: String,
+    subtitle: String? = null,
     valueColor: Color? = null,
-    isBold: Boolean = false
+    isBold: Boolean = false,
+    isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     Row(
@@ -1787,17 +1828,35 @@ private fun FinanceResultRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label,
-            fontSize = 14.sp,
-            fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isBold) colors.textPrimary else colors.textSecondary
-        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = if (isLandscape) 12.sp else 14.sp,
+                fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isBold) colors.textPrimary else colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    fontSize = if (isLandscape) 10.sp else 11.5.sp,
+                    color = colors.textSecondary
+                )
+            }
+        }
         Text(
             text = value,
-            fontSize = 15.sp,
+            fontSize = if (isLandscape) 13.sp else 15.sp,
             fontWeight = if (isBold) FontWeight.Bold else FontWeight.SemiBold,
-            color = valueColor ?: colors.textPrimary
+            color = valueColor ?: colors.textPrimary,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

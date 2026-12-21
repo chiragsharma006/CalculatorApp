@@ -1,6 +1,7 @@
 package com.calculator.app.domain
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.util.Locale
 import kotlin.math.*
@@ -12,7 +13,7 @@ class MathEvaluator {
         const val E_VALUE = Math.E
     }
 
-    fun evaluate(expression: String, isDegreeMode: Boolean = true): EvalResult {
+    fun evaluate(expression: String, isDegreeMode: Boolean = true, ansValue: Double = 0.0): EvalResult {
         val cleanExpr = expression.replace(",", "").trim()
         if (cleanExpr.isEmpty()) {
             return EvalResult.Error("Empty expression")
@@ -23,9 +24,9 @@ class MathEvaluator {
             val candidate = cleanExpr.dropLast(1).trimEnd()
             if (candidate.isNotEmpty() && !isArithmeticOperator(candidate.last())) {
                 try {
-                    val tokens = tokenize(candidate)
+                    val tokens = tokenize(candidate, ansValue)
                     if (hasBinaryOperation(tokens)) {
-                        return evaluateDirect(candidate, isDegreeMode)
+                        return evaluateDirect(candidate, isDegreeMode, ansValue)
                     }
                 } catch (_: Exception) {
                     // Fall through to Incomplete expression
@@ -34,7 +35,7 @@ class MathEvaluator {
             return EvalResult.Error("Incomplete expression")
         }
 
-        return evaluateDirect(cleanExpr, isDegreeMode)
+        return evaluateDirect(cleanExpr, isDegreeMode, ansValue)
     }
 
     private fun isArithmeticOperator(c: Char): Boolean {
@@ -45,8 +46,10 @@ class MathEvaluator {
         return when (token.type) {
             TokenType.NUMBER,
             TokenType.RPAREN,
+            TokenType.RBRACKET,
             TokenType.CONSTANT_PI,
             TokenType.CONSTANT_E,
+            TokenType.CONSTANT_ANS,
             TokenType.FACTORIAL,
             TokenType.PERCENT -> true
             else -> false
@@ -57,10 +60,13 @@ class MathEvaluator {
         for (i in tokens.indices) {
             val token = tokens[i]
             when (token.type) {
-                TokenType.MULTIPLY, TokenType.DIVIDE, TokenType.POWER -> {
+                TokenType.MULTIPLY, TokenType.DIVIDE, TokenType.POWER, TokenType.LOG_Y, TokenType.YROOT, TokenType.YROOT_OPEN -> {
                     if (i > 0 && tokenCanEndOperand(tokens[i - 1])) {
                         return true
                     }
+                }
+                TokenType.LOG_BASE, TokenType.NTH_ROOT -> {
+                    return true
                 }
                 TokenType.PLUS, TokenType.MINUS -> {
                     if (i > 0 && tokenCanEndOperand(tokens[i - 1])) {
@@ -73,9 +79,9 @@ class MathEvaluator {
         return false
     }
 
-    private fun evaluateDirect(cleanExpr: String, isDegreeMode: Boolean = true): EvalResult {
+    private fun evaluateDirect(cleanExpr: String, isDegreeMode: Boolean = true, ansValue: Double = 0.0): EvalResult {
         return try {
-            val tokens = tokenize(cleanExpr)
+            val tokens = tokenize(cleanExpr, ansValue)
             if (tokens.isEmpty()) {
                 return EvalResult.Error("Empty expression")
             }
@@ -84,11 +90,8 @@ class MathEvaluator {
             if (parser.hasNext()) {
                 return EvalResult.Error("Unexpected character: ${parser.peek().text}")
             }
-            if (result.isNaN()) {
-                return EvalResult.Error("Result is undefined")
-            }
-            if (result.isInfinite()) {
-                return EvalResult.Error("Cannot divide by zero")
+            if (result.isNaN() || result.isInfinite()) {
+                return EvalResult.Error("Error")
             }
             EvalResult.Success(result, formatResult(result))
         } catch (e: ArithmeticException) {
@@ -102,15 +105,17 @@ class MathEvaluator {
 
     enum class TokenType {
         NUMBER, PLUS, MINUS, MULTIPLY, DIVIDE, POWER, PERCENT, FACTORIAL, SQRT, CBRT,
-        LPAREN, RPAREN, CONSTANT_PI, CONSTANT_E,
+        LPAREN, RPAREN, RBRACKET, CONSTANT_PI, CONSTANT_E, CONSTANT_ANS,
         SIN, COS, TAN, ASIN, ACOS, ATAN,
+        CSC, SEC, COT, ACSC, ASEC, ACOT,
         SINH, COSH, TANH, ASINH, ACOSH, ATANH,
-        LN, LOG, ABS
+        CSCH, SECH, COTH, ACSCH, ASECH, ACOTH,
+        LN, LOG, LOG_BASE, NTH_ROOT, LOG_Y, YROOT, YROOT_OPEN, ABS
     }
 
     data class Token(val type: TokenType, val text: String, val value: Double = 0.0)
 
-    private fun tokenize(input: String): List<Token> {
+    private fun tokenize(input: String, ansValue: Double = 0.0): List<Token> {
         val tokens = mutableListOf<Token>()
         var i = 0
         val s = input.replace("×", "*").replace("÷", "/").replace("−", "-")
@@ -166,6 +171,51 @@ class MathEvaluator {
                     tokens.add(Token(TokenType.TANH, "tanh"))
                     i += 4
                 }
+                s.startsWith("csch⁻¹", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACSCH, "csch⁻¹"))
+                    i += 6
+                }
+                s.startsWith("acsch", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACSCH, "acsch"))
+                    i += 5
+                }
+                s.startsWith("sech⁻¹", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ASECH, "sech⁻¹"))
+                    i += 6
+                }
+                s.startsWith("asech", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ASECH, "asech"))
+                    i += 5
+                }
+                s.startsWith("coth⁻¹", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACOTH, "coth⁻¹"))
+                    i += 6
+                }
+                s.startsWith("acoth", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACOTH, "acoth"))
+                    i += 5
+                }
+                s.startsWith("csch", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.CSCH, "csch"))
+                    i += 4
+                }
+                s.startsWith("sech", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.SECH, "sech"))
+                    i += 4
+                }
+                s.startsWith("coth", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.COTH, "coth"))
+                    i += 4
+                }
                 s.startsWith("sin⁻¹", i) -> {
                     if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
                     tokens.add(Token(TokenType.ASIN, "sin⁻¹"))
@@ -211,10 +261,81 @@ class MathEvaluator {
                     tokens.add(Token(TokenType.TAN, "tan"))
                     i += 3
                 }
-                s.startsWith("log", i) -> {
+                s.startsWith("csc⁻¹", i) -> {
                     if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
-                    tokens.add(Token(TokenType.LOG, "log"))
+                    tokens.add(Token(TokenType.ACSC, "csc⁻¹"))
+                    i += 5
+                }
+                s.startsWith("acsc", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACSC, "acsc"))
+                    i += 4
+                }
+                s.startsWith("sec⁻¹", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ASEC, "sec⁻¹"))
+                    i += 5
+                }
+                s.startsWith("asec", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ASEC, "asec"))
+                    i += 4
+                }
+                s.startsWith("cot⁻¹", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACOT, "cot⁻¹"))
+                    i += 5
+                }
+                s.startsWith("acot", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.ACOT, "acot"))
+                    i += 4
+                }
+                s.startsWith("csc", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.CSC, "csc"))
                     i += 3
+                }
+                s.startsWith("sec", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.SEC, "sec"))
+                    i += 3
+                }
+                s.startsWith("cot", i) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    tokens.add(Token(TokenType.COT, "cot"))
+                    i += 3
+                }
+                s.startsWith("logᵧ", i) -> {
+                    tokens.add(Token(TokenType.LOG_Y, "logᵧ"))
+                    i += 4
+                }
+                s.startsWith("log base", i, ignoreCase = true) -> {
+                    tokens.add(Token(TokenType.LOG_Y, "log base"))
+                    i += 8
+                }
+                s.startsWith("logbase", i, ignoreCase = true) -> {
+                    tokens.add(Token(TokenType.LOG_Y, "log base"))
+                    i += 7
+                }
+                s.startsWith("log_y", i, ignoreCase = true) -> {
+                    tokens.add(Token(TokenType.LOG_Y, "log_y"))
+                    i += 5
+                }
+                s.startsWith("log", i) -> {
+                    val subEnd = findSubscriptNumberEnd(s, i + 3)
+                    if (subEnd > i + 3) {
+                        val baseStr = decodeSubscriptNumber(s.substring(i + 3, subEnd))
+                        val baseVal = baseStr.toDoubleOrNull()
+                            ?: throw IllegalArgumentException("Error")
+                        if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                        tokens.add(Token(TokenType.LOG_BASE, s.substring(i, subEnd), baseVal))
+                        i = subEnd
+                    } else {
+                        if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
+                        tokens.add(Token(TokenType.LOG, "log"))
+                        i += 3
+                    }
                 }
                 s.startsWith("ln", i) -> {
                     if (shouldInsertImplicitMultiply(tokens)) tokens.add(Token(TokenType.MULTIPLY, "*"))
@@ -254,12 +375,21 @@ class MathEvaluator {
                     tokens.add(Token(TokenType.FACTORIAL, "!"))
                     i++
                 }
-                s.startsWith("³√", i) -> {
+                s.startsWith("ʸ√", i) -> {
+                    tokens.add(Token(TokenType.YROOT, "ʸ√"))
+                    i += 2
+                }
+                s.startsWith("yroot", i, ignoreCase = true) -> {
+                    tokens.add(Token(TokenType.YROOT, "yroot"))
+                    i += 5
+                }
+                tryMatchSuperscriptRoot(s, i) != null -> {
+                    val (rootEnd, rootIdxVal) = tryMatchSuperscriptRoot(s, i)!!
                     if (shouldInsertImplicitMultiply(tokens)) {
                         tokens.add(Token(TokenType.MULTIPLY, "*"))
                     }
-                    tokens.add(Token(TokenType.CBRT, "³√"))
-                    i += 2
+                    tokens.add(Token(TokenType.NTH_ROOT, s.substring(i, rootEnd), rootIdxVal))
+                    i = rootEnd
                 }
                 s.startsWith("∛", i) -> {
                     if (shouldInsertImplicitMultiply(tokens)) {
@@ -274,6 +404,10 @@ class MathEvaluator {
                     }
                     tokens.add(Token(TokenType.CBRT, "cbrt"))
                     i += 4
+                }
+                s.startsWith("√[", i) -> {
+                    tokens.add(Token(TokenType.YROOT_OPEN, "√["))
+                    i += 2
                 }
                 c == '√' -> {
                     if (shouldInsertImplicitMultiply(tokens)) {
@@ -292,6 +426,17 @@ class MathEvaluator {
                 c == ')' -> {
                     tokens.add(Token(TokenType.RPAREN, ")"))
                     i++
+                }
+                c == ']' -> {
+                    tokens.add(Token(TokenType.RBRACKET, "]"))
+                    i++
+                }
+                s.startsWith("ans", i, ignoreCase = true) -> {
+                    if (shouldInsertImplicitMultiply(tokens)) {
+                        tokens.add(Token(TokenType.MULTIPLY, "*"))
+                    }
+                    tokens.add(Token(TokenType.CONSTANT_ANS, "Ans", ansValue))
+                    i += 3
                 }
                 c == 'π' || (c == 'p' && i + 1 < s.length && s[i + 1] == 'i') -> {
                     if (shouldInsertImplicitMultiply(tokens)) {
@@ -344,8 +489,10 @@ class MathEvaluator {
         return when (last.type) {
             TokenType.NUMBER,
             TokenType.RPAREN,
+            TokenType.RBRACKET,
             TokenType.CONSTANT_PI,
             TokenType.CONSTANT_E,
+            TokenType.CONSTANT_ANS,
             TokenType.FACTORIAL,
             TokenType.PERCENT -> true
             else -> false
@@ -432,22 +579,84 @@ class MathEvaluator {
             return parsePower()
         }
 
-        // Power -> Postfix ( '^' Unary )?
+        // Power -> Postfix ( ('^' Unary) | ('log base' Postfix) | ('√[' Expression ']') | ('ʸ√' Postfix) )*
         private fun parsePower(): ParsedValue {
-            val base = parsePostfix()
+            var left = parsePostfix()
 
-            if (match(TokenType.POWER) != null) {
-                val exponent = parseUnary()
-                if (base.value < 0 && exponent.value != exponent.value.toLong().toDouble()) {
-                    throw ArithmeticException("Negative base with non-integer power")
+            while (hasNext()) {
+                when {
+                    match(TokenType.POWER) != null -> {
+                        val exponent = parseUnary()
+                        if (left.value < 0 && exponent.value != exponent.value.toLong().toDouble()) {
+                            throw ArithmeticException("Negative base with non-integer power")
+                        }
+                        val res = left.value.pow(exponent.value)
+                        if (res.isNaN()) {
+                            throw ArithmeticException("Invalid power calculation")
+                        }
+                        left = ParsedValue(res, false)
+                    }
+                    match(TokenType.LOG_Y) != null -> {
+                        val base = parsePostfix()
+                        left = ParsedValue(computeLogBase(base.value, left.value), false)
+                    }
+                    match(TokenType.YROOT_OPEN) != null -> {
+                        val rootIndex = parseExpression()
+                        if (match(TokenType.RBRACKET) == null) {
+                            throw IllegalArgumentException("Missing closing bracket ']'")
+                        }
+                        left = ParsedValue(computeNthRoot(rootIndex, left.value), false)
+                    }
+                    match(TokenType.YROOT) != null -> {
+                        val isNeg = match(TokenType.MINUS) != null
+                        val rawIndex = parsePostfix().value
+                        val rootIndex = if (isNeg) -rawIndex else rawIndex
+                        left = ParsedValue(computeNthRoot(rootIndex, left.value), false)
+                    }
+                    else -> break
                 }
-                val res = base.value.pow(exponent.value)
-                if (res.isNaN()) {
-                    throw ArithmeticException("Invalid power calculation")
-                }
-                return ParsedValue(res, false)
             }
-            return base
+            return left
+        }
+
+        private fun computeLogBase(base: Double, arg: Double): Double {
+            if (!base.isFinite() || !arg.isFinite() || base <= 0.0 || base == 1.0 || arg <= 0.0) {
+                throw ArithmeticException("Error")
+            }
+            val res = ln(arg) / ln(base)
+            if (!res.isFinite()) {
+                throw ArithmeticException("Error")
+            }
+            return res
+        }
+
+        private fun computeNthRoot(rootIndex: Double, radicand: Double): Double {
+            if (rootIndex == 0.0 || !rootIndex.isFinite() || !radicand.isFinite()) {
+                throw ArithmeticException("Error")
+            }
+            if (radicand == 0.0 && rootIndex < 0.0) {
+                throw ArithmeticException("Error")
+            }
+            if (radicand == 0.0) {
+                return 0.0
+            }
+            val res = if (radicand < 0.0) {
+                val roundedIndex = rootIndex.roundToLong()
+                val isOddInteger = abs(rootIndex - roundedIndex.toDouble()) < 1e-12 &&
+                    abs(rootIndex) < 9e18 &&
+                    (roundedIndex % 2L != 0L)
+                if (isOddInteger) {
+                    -((-radicand).pow(1.0 / rootIndex))
+                } else {
+                    throw ArithmeticException("Error")
+                }
+            } else {
+                radicand.pow(1.0 / rootIndex)
+            }
+            if (!res.isFinite()) {
+                throw ArithmeticException("Error")
+            }
+            return res
         }
 
         // Postfix -> Primary ( '!' | '%' )*
@@ -483,7 +692,7 @@ class MathEvaluator {
                     consume()
                     token.value
                 }
-                TokenType.CONSTANT_PI, TokenType.CONSTANT_E -> {
+                TokenType.CONSTANT_PI, TokenType.CONSTANT_E, TokenType.CONSTANT_ANS -> {
                     consume()
                     token.value
                 }
@@ -498,7 +707,12 @@ class MathEvaluator {
                 TokenType.CBRT -> {
                     consume()
                     val operand = parseUnary()
-                    Math.cbrt(operand.value)
+                    computeNthRoot(3.0, operand.value)
+                }
+                TokenType.NTH_ROOT -> {
+                    val rootToken = consume()
+                    val operand = parseUnary()
+                    computeNthRoot(rootToken.value, operand.value)
                 }
                 TokenType.SIN -> {
                     consume()
@@ -551,6 +765,61 @@ class MathEvaluator {
                     val rad = atan(operand.value)
                     if (isDegreeMode) Math.toDegrees(rad) else rad
                 }
+                TokenType.CSC -> {
+                    consume()
+                    val operand = parseUnary()
+                    val angle = if (isDegreeMode) Math.toRadians(operand.value) else operand.value
+                    val s = sin(angle)
+                    if (abs(s) < 1e-12) {
+                        throw ArithmeticException("Cosecant undefined")
+                    }
+                    1.0 / s
+                }
+                TokenType.SEC -> {
+                    consume()
+                    val operand = parseUnary()
+                    val angle = if (isDegreeMode) Math.toRadians(operand.value) else operand.value
+                    val c = cos(angle)
+                    if (abs(c) < 1e-12) {
+                        throw ArithmeticException("Secant undefined")
+                    }
+                    1.0 / c
+                }
+                TokenType.COT -> {
+                    consume()
+                    val operand = parseUnary()
+                    val angle = if (isDegreeMode) Math.toRadians(operand.value) else operand.value
+                    val s = sin(angle)
+                    if (abs(s) < 1e-12) {
+                        throw ArithmeticException("Cotangent undefined")
+                    }
+                    val res = cos(angle) / s
+                    if (isDegreeMode && abs(res) < 1e-15) 0.0 else res
+                }
+                TokenType.ACSC -> {
+                    consume()
+                    val operand = parseUnary()
+                    if (abs(operand.value) < 1.0) {
+                        throw ArithmeticException("Domain error: csc⁻¹ argument must have |x| >= 1")
+                    }
+                    val rad = asin(1.0 / operand.value)
+                    if (isDegreeMode) Math.toDegrees(rad) else rad
+                }
+                TokenType.ASEC -> {
+                    consume()
+                    val operand = parseUnary()
+                    if (abs(operand.value) < 1.0) {
+                        throw ArithmeticException("Domain error: sec⁻¹ argument must have |x| >= 1")
+                    }
+                    val rad = acos(1.0 / operand.value)
+                    if (isDegreeMode) Math.toDegrees(rad) else rad
+                }
+                TokenType.ACOT -> {
+                    consume()
+                    val operand = parseUnary()
+                    val rad = Math.PI / 2.0 - atan(operand.value)
+                    if (isDegreeMode) Math.toDegrees(rad) else rad
+                }
                 TokenType.SINH -> {
                     consume()
                     val operand = parseUnary()
@@ -565,6 +834,27 @@ class MathEvaluator {
                     consume()
                     val operand = parseUnary()
                     tanh(operand.value)
+                }
+                TokenType.CSCH -> {
+                    consume()
+                    val operand = parseUnary()
+                    if (operand.value == 0.0) {
+                        throw ArithmeticException("Hyperbolic cosecant undefined")
+                    }
+                    1.0 / sinh(operand.value)
+                }
+                TokenType.SECH -> {
+                    consume()
+                    val operand = parseUnary()
+                    1.0 / cosh(operand.value)
+                }
+                TokenType.COTH -> {
+                    consume()
+                    val operand = parseUnary()
+                    if (operand.value == 0.0) {
+                        throw ArithmeticException("Hyperbolic cotangent undefined")
+                    }
+                    cosh(operand.value) / sinh(operand.value)
                 }
                 TokenType.ASINH -> {
                     consume()
@@ -590,6 +880,34 @@ class MathEvaluator {
                     }
                     0.5 * ln((1.0 + x) / (1.0 - x))
                 }
+                TokenType.ACSCH -> {
+                    consume()
+                    val operand = parseUnary()
+                    val x = operand.value
+                    if (x == 0.0) {
+                        throw ArithmeticException("Domain error: csch⁻¹(0) is undefined")
+                    }
+                    val invX = 1.0 / x
+                    ln(invX + sqrt(invX * invX + 1.0))
+                }
+                TokenType.ASECH -> {
+                    consume()
+                    val operand = parseUnary()
+                    val x = operand.value
+                    if (x <= 0.0 || x > 1.0) {
+                        throw ArithmeticException("Domain error: sech⁻¹ argument must be in (0, 1]")
+                    }
+                    ln((1.0 + sqrt(1.0 - x * x)) / x)
+                }
+                TokenType.ACOTH -> {
+                    consume()
+                    val operand = parseUnary()
+                    val x = operand.value
+                    if (abs(x) <= 1.0) {
+                        throw ArithmeticException("Domain error: coth⁻¹ argument must have |x| > 1")
+                    }
+                    0.5 * ln((x + 1.0) / (x - 1.0))
+                }
                 TokenType.LOG -> {
                     consume()
                     val operand = parseUnary()
@@ -597,6 +915,11 @@ class MathEvaluator {
                         throw ArithmeticException("Domain error: log argument must be positive")
                     }
                     log10(operand.value)
+                }
+                TokenType.LOG_BASE -> {
+                    val baseToken = consume()
+                    val operand = parseUnary()
+                    computeLogBase(baseToken.value, operand.value)
                 }
                 TokenType.LN -> {
                     consume()
@@ -618,6 +941,9 @@ class MathEvaluator {
                         throw IllegalArgumentException("Missing closing parenthesis ')'")
                     }
                     expr
+                }
+                TokenType.LOG_Y, TokenType.YROOT, TokenType.YROOT_OPEN -> {
+                    throw IllegalArgumentException("Enter value before ${token.text}")
                 }
                 else -> {
                     throw IllegalArgumentException("Unexpected token: ${token.text}")
@@ -669,23 +995,102 @@ class MathEvaluator {
     }
 
     fun formatResult(value: Double): String {
-        if (value.isNaN()) return "Error"
-        if (value.isInfinite()) return if (value > 0) "Infinity" else "-Infinity"
+        if (!value.isFinite()) return "Error"
 
-        val rounded = value.roundToLong()
-        if (abs(value - rounded.toDouble()) < 1e-11 && abs(value) < 1e14) {
+        val normalized = if (value == 0.0) 0.0 else value
+        if (normalized == 0.0) return "0"
+
+        val rounded = BigDecimal.valueOf(normalized)
+            .round(MathContext(12, RoundingMode.HALF_UP))
+            .stripTrailingZeros()
+        if (rounded.compareTo(BigDecimal.ZERO) == 0) return "0"
+
+        val absVal = abs(normalized)
+        if (absVal >= 1e12 || absVal < 1e-6) {
             return rounded.toString()
+                .replace("E+", " × 10^")
+                .replace("E", " × 10^")
         }
 
-        val bd = BigDecimal(value.toString())
-        val roundedBd = bd.setScale(10, RoundingMode.HALF_UP).stripTrailingZeros()
-        val plain = roundedBd.toPlainString()
+        return rounded.toPlainString()
+    }
 
-        if (abs(value) >= 1e12 || (abs(value) > 0 && abs(value) < 1e-6)) {
-            val expFormat = String.format(Locale.US, "%.6e", value)
-            return expFormat.replace("e+", " × 10^").replace("e", " × 10^")
+    private fun findSubscriptNumberEnd(s: String, start: Int): Int {
+        var idx = start
+        if (idx < s.length && s[idx] == '₋') idx++
+        var hasDigit = false
+        var hasDot = false
+        while (idx < s.length) {
+            val ch = s[idx]
+            when {
+                ch in '₀'..'₉' -> {
+                    hasDigit = true
+                    idx++
+                }
+                ch == '.' && !hasDot && idx + 1 < s.length && s[idx + 1] in '₀'..'₉' -> {
+                    hasDot = true
+                    idx++
+                }
+                else -> break
+            }
         }
+        return if (hasDigit) idx else start
+    }
 
-        return plain
+    private fun decodeSubscriptNumber(sub: String): String = buildString(sub.length) {
+        for (ch in sub) {
+            append(
+                when (ch) {
+                    in '₀'..'₉' -> ('0'.code + (ch.code - '₀'.code)).toChar()
+                    '₋' -> '-'
+                    else -> ch
+                }
+            )
+        }
+    }
+
+    private fun tryMatchSuperscriptRoot(s: String, start: Int): Pair<Int, Double>? {
+        var idx = start
+        if (idx < s.length && s[idx] == '⁻') idx++
+        var hasDigit = false
+        var hasDot = false
+        while (idx < s.length) {
+            val ch = s[idx]
+            when {
+                ch == '⁰' || ch == '¹' || ch == '²' || ch == '³' || ch in '⁴'..'⁹' -> {
+                    hasDigit = true
+                    idx++
+                }
+                (ch == '.' || ch == '·') && !hasDot && idx + 1 < s.length && isSuperscriptDigit(s[idx + 1]) -> {
+                    hasDot = true
+                    idx++
+                }
+                else -> break
+            }
+        }
+        if (!hasDigit || idx >= s.length || s[idx] != '√') return null
+        val decoded = decodeSuperscriptNumber(s.substring(start, idx))
+        val value = decoded.toDoubleOrNull() ?: return null
+        return (idx + 1) to value
+    }
+
+    private fun isSuperscriptDigit(ch: Char): Boolean =
+        ch == '⁰' || ch == '¹' || ch == '²' || ch == '³' || ch in '⁴'..'⁹'
+
+    private fun decodeSuperscriptNumber(sup: String): String = buildString(sup.length) {
+        for (ch in sup) {
+            append(
+                when (ch) {
+                    '⁰' -> '0'
+                    '¹' -> '1'
+                    '²' -> '2'
+                    '³' -> '3'
+                    in '⁴'..'⁹' -> ('4'.code + (ch.code - '⁴'.code)).toChar()
+                    '⁻' -> '-'
+                    '·' -> '.'
+                    else -> ch
+                }
+            )
+        }
     }
 }

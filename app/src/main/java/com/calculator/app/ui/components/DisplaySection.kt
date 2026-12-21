@@ -11,8 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,14 +22,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.data.preferences.NumberingSystem
 import com.calculator.app.domain.format.NumberFormatter
-import com.calculator.app.ui.CalculatorViewModel
 import com.calculator.app.ui.theme.LocalCalculatorColors
 
 @Composable
@@ -46,12 +44,12 @@ fun DisplaySection(
     isLandscape: Boolean = false,
     onCut: (() -> Unit)? = null,
     onCopy: (() -> Unit)? = null,
-    onPaste: ((String) -> Unit)? = null
+    onPaste: ((String) -> Unit)? = null,
+    onReplaceExpression: ((String, Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val colors = LocalCalculatorColors.current
     val haptic = LocalHapticFeedback.current
-    val focusRequester = remember { FocusRequester() }
 
     val horizontalPadding = if (isLandscape) 14.dp else 18.dp
     val verticalPadding = if (isLandscape) 8.dp else 16.dp
@@ -74,25 +72,6 @@ fun DisplaySection(
         NumberFormatter.formatNumber(previewResult, numberingSystem)
     }
 
-    var textFieldValue by remember(expression, cursorIndex) {
-        val clamped = cursorIndex.coerceIn(0, expression.length)
-        mutableStateOf(
-            TextFieldValue(
-                text = expression,
-                selection = TextRange(clamped)
-            )
-        )
-    }
-
-    // Auto-focus the expression field when editing
-    LaunchedEffect(isResultCalculated) {
-        if (!isResultCalculated) {
-            try {
-                focusRequester.requestFocus()
-            } catch (_: Throwable) {}
-        }
-    }
-
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -100,43 +79,68 @@ fun DisplaySection(
         horizontalAlignment = Alignment.End,
         verticalArrangement = if (isLandscape) Arrangement.Center else Arrangement.Bottom
     ) {
-        // Main Expression Area: Uses the EXACT native BasicTextField from the Finance tool
         if (!isResultCalculated) {
+            var isFieldFocused by remember { mutableStateOf(false) }
+            var textFieldValue by remember {
+                mutableStateOf(
+                    TextFieldValue(
+                        text = expression,
+                        selection = TextRange(cursorIndex.coerceIn(0, expression.length))
+                    )
+                )
+            }
+
+            // Sync state cleanly only when ViewModel modifies the expression text (e.g., keypad, backspace, AC, paste)
+            LaunchedEffect(expression) {
+                if (textFieldValue.text != expression) {
+                    textFieldValue = TextFieldValue(
+                        text = expression,
+                        selection = TextRange(cursorIndex.coerceIn(0, expression.length))
+                    )
+                }
+            }
+
             NoSoftKeyboard {
                 BasicTextField(
                     value = textFieldValue,
                     onValueChange = { newValue ->
                         if (newValue.text != expression) {
-                            if (newValue.text.isEmpty()) {
-                                onCut?.invoke()
-                            } else {
-                                onPaste?.invoke(newValue.text)
+                            when {
+                                newValue.text.isEmpty() -> {
+                                    onCut?.invoke()
+                                }
+                                newValue.text.length < expression.length ||
+                                    ClipboardHelper.sanitizeCalculatorPaste(newValue.text).isNotEmpty() -> {
+                                    textFieldValue = newValue
+                                    onReplaceExpression?.invoke(newValue.text, newValue.selection.start)
+                                }
+                                else -> {
+                                    // Reject invalid clipboard paste without disturbing current expression/cursor
+                                    textFieldValue = TextFieldValue(
+                                        text = expression,
+                                        selection = TextRange(cursorIndex.coerceIn(0, expression.length))
+                                    )
+                                }
                             }
-                        } else if (newValue.selection.start != cursorIndex) {
-                            val sanitized = CalculatorViewModel.sanitizeCursorIndex(expression, newValue.selection.start)
-                            if (newValue.selection.collapsed) {
-                                textFieldValue = newValue.copy(selection = TextRange(sanitized))
-                            } else {
-                                textFieldValue = newValue
-                            }
-                            onCursorChange(sanitized)
                             return@BasicTextField
                         }
+
                         textFieldValue = newValue
+                        if (newValue.selection.collapsed && newValue.selection.start != cursorIndex) {
+                            onCursorChange(newValue.selection.start)
+                        }
                     },
                     singleLine = true,
                     textStyle = TextStyle(
                         fontSize = exprFontSize,
-                        lineHeight = exprFontSize * 1.15f,
                         fontWeight = FontWeight.Medium,
                         color = colors.textPrimary,
-                        textAlign = TextAlign.End,
-                        lineHeightStyle = LineHeightStyle(
-                            alignment = LineHeightStyle.Alignment.Center,
-                            trim = LineHeightStyle.Trim.None
-                        )
+                        textAlign = TextAlign.End
                     ),
-                    cursorBrush = SolidColor(colors.operatorKeyText),
+                    cursorBrush = SolidColor(
+                        if (expression.isEmpty() && !isFieldFocused) Color.Transparent
+                        else colors.operatorKeyText
+                    ),
                     visualTransformation = remember(numberingSystem) {
                         ExpressionVisualTransformation(numberingSystem)
                     },
@@ -147,19 +151,13 @@ fun DisplaySection(
                         ) {
                             if (expression.isEmpty()) {
                                 Text(
-                                    text = "0\u2009",
+                                    text = "0",
                                     style = TextStyle(
                                         fontSize = exprFontSize,
-                                        lineHeight = exprFontSize * 1.15f,
                                         fontWeight = FontWeight.Medium,
                                         color = colors.textSecondary.copy(alpha = 0.5f),
-                                        textAlign = TextAlign.End,
-                                        lineHeightStyle = LineHeightStyle(
-                                            alignment = LineHeightStyle.Alignment.Center,
-                                            trim = LineHeightStyle.Trim.None
-                                        )
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
+                                        textAlign = TextAlign.End
+                                    )
                                 )
                             }
                             innerTextField()
@@ -167,7 +165,7 @@ fun DisplaySection(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(focusRequester)
+                        .onFocusChanged { isFieldFocused = it.isFocused }
                 )
             }
         } else {
@@ -187,6 +185,10 @@ fun DisplaySection(
                     .fillMaxWidth()
                     .pointerInput(expression) {
                         detectTapGestures(
+                            onDoubleTap = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                ClipboardHelper.copy(context, expression, "Expression")
+                            },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 ClipboardHelper.copy(context, expression, "Expression")

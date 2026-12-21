@@ -66,16 +66,32 @@ object ClipboardHelper {
 
     /**
      * Sanitizes raw clipboard text for pasting into the main calculator:
-     * - Replaces `*` with `×`, `/` with `÷`
-     * - Replaces typographic dashes with standard `-`
-     * - Strips thousands separator commas (e.g. `1,000` -> `1000`)
-     * - Retains only mathematical characters, operators, and functions.
+     * - Rejects URLs, web domains, and non-mathematical text.
+     * - Strips currency symbols ($ € £ ₹ ¥ ₽ ₩).
+     * - Normalizes `*` to `×`, `/` to `÷`, typographic dashes to `-`, `sqrt` to `√`, `pi` to `π`.
+     * - Strips thousands separator commas (e.g. `1,000` -> `1000`).
+     * - Validates that all alphabetical words are recognized math functions/constants.
+     * - Requires at least one digit or constant (`π`, `e`).
+     * - Retains only valid mathematical characters, operators, and functions.
+     * Returns empty string `""` if the input is not a valid mathematical number or expression.
      */
     fun sanitizeCalculatorPaste(input: String): String {
+        if (input.isBlank()) return ""
         var s = input.trim()
-        // Replace newlines and extra spaces
+
+        // Reject URLs and web domains immediately
+        val urlPattern = Regex("(?i)(://|www\\.|https?://|^[a-zA-Z0-9-]+\\.(com|org|net|io|co|in|edu|gov))")
+        if (urlPattern.containsMatchIn(s)) {
+            return ""
+        }
+
+        // Strip common currency symbols
+        s = s.replace(Regex("[$€£₹¥₽₩]"), "")
+
+        // Strip newlines and tabs
         s = s.replace(Regex("[\\r\\n\\t]"), " ")
-        // Normalize arithmetic operators
+
+        // Normalize arithmetic operators and symbols
         s = s.replace('*', '×')
         s = s.replace('/', '÷')
         s = s.replace('−', '-') // Unicode minus
@@ -83,23 +99,48 @@ object ClipboardHelper {
         s = s.replace('—', '-') // Em-dash
         s = s.replace("sqrt", "√", ignoreCase = true)
         s = s.replace("pi", "π", ignoreCase = true)
+        s = s.replace(Regex("(?i)(?<![a-zA-Z])ans(?![a-zA-Z])"), "Ans")
 
-        // Remove thousands commas between digits (e.g. "1,234,567.89" -> "1234567.89")
+        // Remove thousands separator commas between digits (e.g. "1,234,567.89" -> "1234567.89")
         s = s.replace(Regex("(?<=\\d),(?=\\d)"), "")
+
+        // Check for recognized words/functions
+        val allowedWords = listOf(
+            "asinh", "acosh", "atanh", "acsch", "asech", "acoth",
+            "arcsin", "arccos", "arctan",
+            "sinh", "cosh", "tanh", "csch", "sech", "coth",
+            "asin", "acos", "atan", "acsc", "asec", "acot",
+            "yroot", "sqrt", "sin", "cos", "tan", "csc", "sec", "cot",
+            "log", "base", "abs", "deg", "rad", "ans", "ln", "pi", "e"
+        )
+
+        val words = Regex("[a-zA-Z]+").findAll(s).map { it.value.lowercase() }.toList()
+        val allowedSet = allowedWords.toSet()
+        for (w in words) {
+            if (!allowedSet.contains(w)) {
+                return ""
+            }
+        }
+
+        // Must contain at least one digit, constant (π or e), or Ans token
+        if (!Regex("(?i)([\\dπe]|(?<![a-zA-Z])ans(?![a-zA-Z]))").containsMatchIn(s)) {
+            return ""
+        }
+
+        // Allowed characters check (digits, operators, valid function letters, powers, logᵧ, ʸ√)
+        var testStr = s
+        for (w in allowedWords) {
+            testStr = testStr.replace(Regex("(?i)$w"), "")
+        }
+        val allowedOtherChars = Regex("^[\\d+\\-×÷%^!().\\[\\]πe√\\s⁻¹²³⁰¹⁴⁵⁶⁷⁸⁹⁻₀₁₂₃₄₅₆₇₈₉₋ᵧʸ]+$")
+        if (!allowedOtherChars.matches(testStr)) {
+            return ""
+        }
 
         // Collapse stray whitespace between adjacent digits (e.g. "5 9" -> "59")
         s = s.replace(Regex("(?<=\\d)\\s+(?=\\d)"), "")
 
-        // Retain only valid characters for expression building
-        val allowedChars = "0123456789+-×÷%^!().πe√sincotanloglndegra "
-        val filtered = buildString {
-            for (ch in s) {
-                if (allowedChars.contains(ch, ignoreCase = true)) {
-                    append(ch)
-                }
-            }
-        }
-        return filtered.trim()
+        return s.trim()
     }
 
     /**

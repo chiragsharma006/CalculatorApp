@@ -42,6 +42,7 @@ import com.calculator.app.domain.tools.NumberSystemEngine
 import com.calculator.app.ui.components.ClipboardHelper
 import com.calculator.app.ui.components.ExpressionVisualTransformation
 import com.calculator.app.ui.components.NoSoftKeyboard
+import com.calculator.app.ui.components.ToolTopBar
 import com.calculator.app.ui.theme.LocalCalculatorColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,26 +134,12 @@ fun NumberSystemScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Number System",
-                        fontSize = if (isLandscape) 18.sp else 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.textPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Number System",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -162,7 +149,7 @@ fun NumberSystemScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Left Column: 4 Cards
@@ -515,6 +502,7 @@ private fun ProgrammerKeypad(
                     text = key,
                     enabled = enabled,
                     onClick = { onKeyClick(key) },
+                    isFunction = true,
                     keyHeight = keyHeight,
                     modifier = Modifier.weight(1f)
                 )
@@ -527,10 +515,10 @@ private fun ProgrammerKeypad(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val enabledE = NumberSystemEngine.isValidChar('E', selectedBase)
-            KeypadKey(text = "E", enabled = enabledE, onClick = { onKeyClick("E") }, keyHeight = keyHeight, modifier = Modifier.weight(1f))
+            KeypadKey(text = "E", enabled = enabledE, onClick = { onKeyClick("E") }, isFunction = true, keyHeight = keyHeight, modifier = Modifier.weight(1f))
 
             val enabledF = NumberSystemEngine.isValidChar('F', selectedBase)
-            KeypadKey(text = "F", enabled = enabledF, onClick = { onKeyClick("F") }, keyHeight = keyHeight, modifier = Modifier.weight(1f))
+            KeypadKey(text = "F", enabled = enabledF, onClick = { onKeyClick("F") }, isFunction = true, keyHeight = keyHeight, modifier = Modifier.weight(1f))
 
             KeypadKey(
                 text = "AC",
@@ -547,11 +535,12 @@ private fun ProgrammerKeypad(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Backspace,
                         contentDescription = "Backspace",
-                        tint = colors.textPrimary,
+                        tint = colors.functionKeyText,
                         modifier = Modifier.size(18.dp)
                     )
                 },
                 enabled = true,
+                isFunction = true,
                 onClick = onBackspace,
                 keyHeight = keyHeight,
                 modifier = Modifier.weight(1f)
@@ -632,6 +621,7 @@ private fun KeypadKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isClear: Boolean = false,
+    isFunction: Boolean = false,
     keyHeight: androidx.compose.ui.unit.Dp = 48.dp,
     icon: (@Composable () -> Unit)? = null
 ) {
@@ -640,12 +630,14 @@ private fun KeypadKey(
     val bgColor = when {
         !enabled -> colors.functionKeyBg.copy(alpha = 0.35f)
         isClear -> colors.clearKeyBg
+        isFunction -> colors.functionKeyBg
         else -> colors.numberKeyBg
     }
 
     val contentColor = when {
         !enabled -> colors.textSecondary.copy(alpha = 0.25f)
         isClear -> colors.clearKeyText
+        isFunction -> colors.functionKeyText
         else -> colors.numberKeyText
     }
 

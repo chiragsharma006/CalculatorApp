@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -20,9 +21,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +35,7 @@ import com.calculator.app.data.preferences.LocalNumberingSystem
 import com.calculator.app.data.preferences.NumberingSystem
 import com.calculator.app.domain.tools.UnitCategory
 import com.calculator.app.ui.components.NumberFormatDialog
+import com.calculator.app.ui.components.ToolTopBar
 import com.calculator.app.ui.navigation.AppScreen
 import com.calculator.app.ui.theme.LocalCalculatorColors
 
@@ -52,6 +57,37 @@ fun ToolsHubScreen(
     numberingSystem: NumberingSystem = LocalNumberingSystem.current,
     onSelectNumberingSystem: (NumberingSystem) -> Unit = {},
     modifier: Modifier = Modifier
+) {
+    val colors = LocalCalculatorColors.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            ToolTopBar(
+                title = "Converters & Tools",
+                onBack = onBack,
+                isLandscape = isLandscape
+            )
+        }
+    ) { innerPadding ->
+        ToolsHubContent(
+            onNavigate = onNavigate,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        )
+    }
+}
+
+@Composable
+fun ToolsHubContent(
+    onNavigate: (AppScreen) -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null
 ) {
     val colors = LocalCalculatorColors.current
     val configuration = LocalConfiguration.current
@@ -101,146 +137,169 @@ fun ToolsHubScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = colors.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Converters & Tools",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.textPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
-            )
-        }
-    ) { innerPadding ->
-        Column(
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background)
+    ) {
+        // Optional Back Arrow + Compact Search Input Bar
+        var isSearchFocused by remember { mutableStateOf(false) }
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(colors.background)
+                .fillMaxWidth()
+                .padding(
+                    start = if (onBack != null) 6.dp else 16.dp,
+                    end = 16.dp,
+                    top = if (isLandscape) 4.dp else 6.dp,
+                    bottom = if (isLandscape) 4.dp else 6.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Search Input Bar
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = {
-                    Text(
-                        text = "Search converters & calculators...",
-                        color = colors.textSecondary.copy(alpha = 0.7f),
-                        fontSize = 15.sp
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Calculator",
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(21.dp)
                     )
-                },
-                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp),
-                leadingIcon = {
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+
+            Surface(
+                color = colors.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isSearchFocused) colors.operatorKeyText else colors.textSecondary.copy(alpha = 0.25f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(if (isLandscape) 38.dp else 44.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = colors.textSecondary
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
-                },
-                trailingIcon = {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search tools & converters...",
+                                color = colors.textSecondary.copy(alpha = 0.7f),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 14.sp,
+                                color = colors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(colors.operatorKeyText),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isSearchFocused = it.isFocused }
+                        )
+                    }
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(28.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Clear search",
-                                tint = colors.textSecondary
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = colors.operatorKeyText,
-                    unfocusedBorderColor = colors.textSecondary.copy(alpha = 0.25f),
-                    focusedContainerColor = colors.surface,
-                    unfocusedContainerColor = colors.surface,
-                    focusedTextColor = colors.textPrimary,
-                    unfocusedTextColor = colors.textPrimary
-                )
-            )
-
-            if (searchQuery.isNotBlank()) {
-                // Flat grid of search results
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(if (isLandscape) 4 else 2),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(filteredTools) { tool ->
-                        ToolCard(
-                            tool = tool,
-                            onClick = { tool.onClick?.invoke() ?: tool.screen?.let { onNavigate(it) } }
-                        )
-                    }
                 }
-            } else {
-                // Grouped by section
-                val sections = remember { listOf("Unit Converters", "Finance & Tax", "Date & Time", "Health & Utilities", "Programmer") }
+            }
+        }
 
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    sections.forEach { sectionName ->
-                        val sectionTools = allTools.filter { it.section == sectionName }
-                        if (sectionTools.isNotEmpty()) {
-                            item {
-                                Text(
-                                    text = sectionName,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.textSecondary,
-                                    modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp)
-                                )
-                            }
-                            item {
-                                // Responsive grid inside section
-                                val chunkCount = if (isLandscape) 4 else 2
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    val rows = sectionTools.chunked(chunkCount)
-                                    rows.forEach { rowItems ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            rowItems.forEach { tool ->
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    ToolCard(
-                                                        tool = tool,
-                                                        onClick = { tool.onClick?.invoke() ?: tool.screen?.let { onNavigate(it) } }
-                                                    )
-                                                }
+        if (searchQuery.isNotBlank()) {
+            // Flat grid of search results
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(if (isLandscape) 4 else 2),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(filteredTools) { tool ->
+                    ToolCard(
+                        tool = tool,
+                        onClick = { tool.onClick?.invoke() ?: tool.screen?.let { onNavigate(it) } }
+                    )
+                }
+            }
+        } else {
+            // Grouped by section
+            val sections = remember { listOf("Unit Converters", "Finance & Tax", "Date & Time", "Health & Utilities", "Programmer") }
+
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                sections.forEach { sectionName ->
+                    val sectionTools = allTools.filter { it.section == sectionName }
+                    if (sectionTools.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = sectionName,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp)
+                            )
+                        }
+                        item {
+                            // Responsive grid inside section
+                            val chunkCount = if (isLandscape) 4 else 2
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val rows = sectionTools.chunked(chunkCount)
+                                rows.forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        rowItems.forEach { tool ->
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                ToolCard(
+                                                    tool = tool,
+                                                    onClick = { tool.onClick?.invoke() ?: tool.screen?.let { onNavigate(it) } }
+                                                )
                                             }
-                                            val emptySlots = chunkCount - rowItems.size
-                                            repeat(emptySlots) {
-                                                Spacer(modifier = Modifier.weight(1f))
-                                            }
+                                        }
+                                        val emptySlots = chunkCount - rowItems.size
+                                        repeat(emptySlots) {
+                                            Spacer(modifier = Modifier.weight(1f))
                                         }
                                     }
                                 }
@@ -268,9 +327,9 @@ private fun ToolCard(
             .heightIn(min = 64.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.12f)),
-        tonalElevation = 2.dp,
+        color = colors.numberKeyBg,
+        border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.14f)),
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(16.dp)
     ) {
         Row(
@@ -301,7 +360,7 @@ private fun ToolCard(
                 fontSize = textFontSize,
                 lineHeight = (textFontSize.value * 1.25f).sp,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
+                color = colors.numberKeyText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { result ->

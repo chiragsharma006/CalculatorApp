@@ -16,20 +16,26 @@ sealed interface CalculatorAction {
     data object ParenthesisClose : CalculatorAction
     data object ConstantPi : CalculatorAction
     data object ConstantE : CalculatorAction
+    data object Answer : CalculatorAction
     data object Backspace : CalculatorAction
     data class MoveCursor(val newIndex: Int) : CalculatorAction
     data object ClearAll : CalculatorAction
     data object Calculate : CalculatorAction
     data class Paste(val text: String) : CalculatorAction
     data object Cut : CalculatorAction
+    data class ReplaceExpression(val text: String, val cursorIndex: Int) : CalculatorAction
 
     data object ToggleScientificMode : CalculatorAction
+    data class SelectTab(val tab: CalculatorTab) : CalculatorAction
     data object ToggleAngleMode : CalculatorAction
     data object ToggleInvMode : CalculatorAction
+    data object ToggleHypMode : CalculatorAction
     data class ScientificFunction(val function: String) : CalculatorAction
     data object Square : CalculatorAction
     data object PowerCube : CalculatorAction
     data object Reciprocal : CalculatorAction
+    data object LogBaseY : CalculatorAction
+    data object YthRoot : CalculatorAction
 
     data class ToggleHistorySheet(val show: Boolean) : CalculatorAction
     data class ToggleThemeDialog(val show: Boolean) : CalculatorAction

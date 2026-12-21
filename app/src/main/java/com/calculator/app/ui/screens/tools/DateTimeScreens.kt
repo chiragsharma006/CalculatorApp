@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.data.preferences.LocalNumberingSystem
+import com.calculator.app.ui.components.ToolTopBar
 import com.calculator.app.domain.format.NumberFormatter
 import com.calculator.app.domain.tools.DateTimeEngine
 import com.calculator.app.domain.tools.DateDifferenceResult
@@ -101,26 +103,12 @@ fun DateCalculatorScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Date Calculator",
-                        fontSize = if (isLandscape) 18.sp else 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.textPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Date Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -135,11 +123,21 @@ fun DateCalculatorScreen(
                 selectedTabIndex = selectedTab,
                 containerColor = colors.surface,
                 contentColor = colors.operatorKeyText,
+                indicator = { tabPositions ->
+                    if (selectedTab < tabPositions.size) {
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                            color = colors.operatorKeyText
+                        )
+                    }
+                },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp))
             ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
+                    selectedContentColor = colors.operatorKeyText,
+                    unselectedContentColor = colors.functionKeyText,
                     text = {
                         Text(
                             "Date Difference",
@@ -151,6 +149,8 @@ fun DateCalculatorScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    selectedContentColor = colors.operatorKeyText,
+                    unselectedContentColor = colors.functionKeyText,
                     text = {
                         Text(
                             "Add / Subtract",
@@ -393,7 +393,7 @@ private fun DatePickersCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
+                    .background(colors.functionKeyBg)
                     .clickable { startPickerDialog.show() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -405,7 +405,7 @@ private fun DatePickersCard(
                         text = startDate.format(dateFormatter),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.functionKeyText
                     )
                 }
                 Icon(
@@ -428,12 +428,12 @@ private fun DatePickersCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(colors.background)
+                        .background(colors.operatorKeyBg)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapVert,
                         contentDescription = "Swap Dates",
-                        tint = colors.textSecondary,
+                        tint = colors.operatorKeyText,
                         modifier = Modifier.graphicsLayer { rotationZ = swapRotation }
                     )
                 }
@@ -444,7 +444,7 @@ private fun DatePickersCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
+                    .background(colors.functionKeyBg)
                     .clickable { endPickerDialog.show() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -456,7 +456,7 @@ private fun DatePickersCard(
                         text = endDate.format(dateFormatter),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.functionKeyText
                     )
                 }
                 Icon(
@@ -472,26 +472,40 @@ private fun DatePickersCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val today = LocalDate.now()
+                val chipColors = SuggestionChipDefaults.suggestionChipColors(
+                    containerColor = colors.functionKeyBg,
+                    labelColor = colors.functionKeyText
+                )
+                val chipBorder = SuggestionChipDefaults.suggestionChipBorder(
+                    enabled = true,
+                    borderColor = colors.textSecondary.copy(alpha = 0.2f)
+                )
                 SuggestionChip(
                     onClick = {
                         onSelectStart(today)
                         onSelectEnd(today.plusDays(7))
                     },
-                    label = { Text("+7 Days", fontSize = 11.sp) }
+                    label = { Text("+7 Days", fontSize = 11.sp) },
+                    colors = chipColors,
+                    border = chipBorder
                 )
                 SuggestionChip(
                     onClick = {
                         onSelectStart(today)
                         onSelectEnd(today.plusMonths(1))
                     },
-                    label = { Text("+1 Month", fontSize = 11.sp) }
+                    label = { Text("+1 Month", fontSize = 11.sp) },
+                    colors = chipColors,
+                    border = chipBorder
                 )
                 SuggestionChip(
                     onClick = {
                         onSelectStart(today)
                         onSelectEnd(today.plusYears(1))
                     },
-                    label = { Text("+1 Year", fontSize = 11.sp) }
+                    label = { Text("+1 Year", fontSize = 11.sp) },
+                    colors = chipColors,
+                    border = chipBorder
                 )
             }
         }
@@ -669,7 +683,7 @@ private fun DateAddSubtractInputCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
+                    .background(colors.functionKeyBg)
                     .clickable { baseDatePickerDialog.show() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -681,7 +695,7 @@ private fun DateAddSubtractInputCard(
                         text = baseDate.format(dateFormatter),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.functionKeyText
                     )
                 }
                 Icon(
@@ -975,26 +989,12 @@ fun TimeCalculatorScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Time Calculator",
-                        fontSize = if (isLandscape) 18.sp else 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = colors.textPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Time Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -1009,11 +1009,21 @@ fun TimeCalculatorScreen(
                 selectedTabIndex = selectedTab,
                 containerColor = colors.surface,
                 contentColor = colors.operatorKeyText,
+                indicator = { tabPositions ->
+                    if (selectedTab < tabPositions.size) {
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                            color = colors.operatorKeyText
+                        )
+                    }
+                },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp))
             ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
+                    selectedContentColor = colors.operatorKeyText,
+                    unselectedContentColor = colors.functionKeyText,
                     text = {
                         Text(
                             "Time Difference",
@@ -1025,6 +1035,8 @@ fun TimeCalculatorScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    selectedContentColor = colors.operatorKeyText,
+                    unselectedContentColor = colors.functionKeyText,
                     text = {
                         Text(
                             "Add / Subtract",
@@ -1269,7 +1281,7 @@ private fun TimePickersCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
+                    .background(colors.functionKeyBg)
                     .clickable { startPickerDialog.show() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1281,7 +1293,7 @@ private fun TimePickersCard(
                         text = startTime.format(timeFormatter),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.functionKeyText
                     )
                 }
                 Icon(
@@ -1304,12 +1316,12 @@ private fun TimePickersCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(colors.background)
+                        .background(colors.operatorKeyBg)
                 ) {
                     Icon(
                         imageVector = Icons.Default.SwapVert,
                         contentDescription = "Swap Times",
-                        tint = colors.textSecondary,
+                        tint = colors.operatorKeyText,
                         modifier = Modifier.graphicsLayer { rotationZ = swapRotation }
                     )
                 }
@@ -1320,7 +1332,7 @@ private fun TimePickersCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
+                    .background(colors.functionKeyBg)
                     .clickable { endPickerDialog.show() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1332,7 +1344,7 @@ private fun TimePickersCard(
                         text = endTime.format(timeFormatter),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.functionKeyText
                     )
                 }
                 Icon(
@@ -1500,7 +1512,7 @@ private fun TimeAddSubtractInputCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(colors.background)
+                    .background(colors.functionKeyBg)
                     .clickable { baseTimePickerDialog.show() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1512,7 +1524,7 @@ private fun TimeAddSubtractInputCard(
                         text = baseTime.format(timeFormatter),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = colors.textPrimary
+                        color = colors.functionKeyText
                     )
                 }
                 Icon(

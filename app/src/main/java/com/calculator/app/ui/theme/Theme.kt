@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -29,6 +30,33 @@ data class CalculatorColors(
     val equalsKeyBg: Color,
     val equalsKeyText: Color
 )
+
+data class CalculatorDropdownColors(
+    val containerBg: Color,
+    val itemBg: Color,
+    val borderColor: Color
+)
+
+/**
+ * Shared palette for all dropdown menus across the app, matching the
+ * Trigonometry dropdown's slate-navy (dark) and sky-tinted (light) surfaces.
+ */
+fun CalculatorColors.dropdownColors(): CalculatorDropdownColors {
+    val isLight = background.luminance() > 0.5f
+    return if (isLight) {
+        CalculatorDropdownColors(
+            containerBg = Color(0xFFE6F1FC),
+            itemBg = Color(0xFFFFFFFF),
+            borderColor = operatorKeyText.copy(alpha = 0.5f)
+        )
+    } else {
+        CalculatorDropdownColors(
+            containerBg = Color(0xFF1B2430),
+            itemBg = Color(0xFF283546),
+            borderColor = operatorKeyText.copy(alpha = 0.5f)
+        )
+    }
+}
 
 val LocalCalculatorColors = staticCompositionLocalOf<CalculatorColors> {
     error("No CalculatorColors provided")

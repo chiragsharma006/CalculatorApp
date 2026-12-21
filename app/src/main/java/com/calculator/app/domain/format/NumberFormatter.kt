@@ -94,8 +94,7 @@ object NumberFormatter {
      * Formats a double value according to the specified numbering system.
      */
     fun formatDouble(value: Double, system: NumberingSystem, maxFractionDigits: Int = 8): String {
-        if (value.isNaN()) return "Error"
-        if (value.isInfinite()) return if (value > 0) "Infinity" else "-Infinity"
+        if (value.isNaN() || value.isInfinite()) return "Error"
 
         val bd = BigDecimal(value.toString())
         val rounded = bd.setScale(maxFractionDigits, RoundingMode.HALF_UP).stripTrailingZeros()

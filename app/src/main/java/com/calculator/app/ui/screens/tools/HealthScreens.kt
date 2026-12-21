@@ -37,13 +37,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.calculator.app.ui.components.ClipboardHelper
+import com.calculator.app.ui.components.ToolTopBar
 import com.calculator.app.ui.components.CutCopyPastePopup
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.data.preferences.LocalNumberingSystem
@@ -108,15 +111,12 @@ fun BmiScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("BMI Calculator", fontSize = if (isLandscape) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "BMI Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -126,7 +126,7 @@ fun BmiScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Inputs
@@ -280,7 +280,7 @@ private fun BmiSegmentTab(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) colors.operatorKeyText.copy(alpha = 0.15f) else colors.background.copy(alpha = 0.4f)),
+                    .background(if (isSelected) colors.operatorKeyText.copy(alpha = 0.15f) else colors.functionKeyBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -471,15 +471,12 @@ fun AgeScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = { Text("Age Calculator", fontSize = if (isLandscape) 18.sp else 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.textPrimary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background)
+            ToolTopBar(
+                title = "Age Calculator",
+                onBack = onBack,
+                isLandscape = isLandscape
             )
         }
     ) { innerPadding ->
@@ -489,7 +486,7 @@ fun AgeScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .background(colors.background)
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Left Column: Birth Date Picker
@@ -579,7 +576,7 @@ private fun BirthDatePickerCard(
             Text(text = "Date of Birth", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
 
             Surface(
-                color = colors.background.copy(alpha = 0.6f),
+                color = colors.functionKeyBg,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.2f)),
                 modifier = Modifier
@@ -592,7 +589,7 @@ private fun BirthDatePickerCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = birthDate.format(dateFormatter), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Text(text = birthDate.format(dateFormatter), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.functionKeyText)
                     Icon(imageVector = Icons.Default.CalendarMonth, contentDescription = "Pick Date", tint = colors.operatorKeyText)
                 }
             }
@@ -739,6 +736,16 @@ private fun SimpleInputField(
     var showActionPopup by remember { mutableStateOf(false) }
     var actionPopupOffset by remember { mutableStateOf(Offset.Zero) }
 
+    var textFieldValue by remember {
+        mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
+    }
+
+    LaunchedEffect(value) {
+        if (textFieldValue.text != value) {
+            textFieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+        }
+    }
+
     Column(modifier = modifier) {
         Text(
             text = label,
@@ -770,9 +777,11 @@ private fun SimpleInputField(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BasicTextField(
-                    value = value,
-                    onValueChange = { input ->
+                    value = textFieldValue,
+                    onValueChange = { newTfv ->
+                        val input = newTfv.text
                         if (input.isEmpty() || input.matches(Regex("^\\d*\\.?\\d*$"))) {
+                            textFieldValue = newTfv
                             onValueChange(input)
                         }
                     },

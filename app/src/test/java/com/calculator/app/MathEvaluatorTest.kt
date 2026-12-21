@@ -259,4 +259,89 @@ class MathEvaluatorTest {
         assertEquals("0", evaluator.formatResult(0.0))
         assertEquals("120", evaluator.formatResult(120.0))
     }
+
+    @Test
+    fun testReciprocalAndHyperbolicTrigFunctions() {
+        assertEvaluatesTo("csc(30)", 2.0, isDegreeMode = true)
+        assertEvaluatesTo("sec(60)", 2.0, isDegreeMode = true)
+        assertEvaluatesTo("cot(45)", 1.0, isDegreeMode = true)
+        assertEvaluatesTo("cot(90)", 0.0, isDegreeMode = true)
+
+        assertEvaluatesTo("csc⁻¹(2)", 30.0, isDegreeMode = true)
+        assertEvaluatesTo("sec⁻¹(2)", 60.0, isDegreeMode = true)
+        assertEvaluatesTo("cot⁻¹(1)", 45.0, isDegreeMode = true)
+
+        assertEvaluatesTo("sech(0)", 1.0)
+        assertEvaluatesTo("csch(1)", 1.0 / kotlin.math.sinh(1.0))
+        assertEvaluatesTo("coth(2)", kotlin.math.cosh(2.0) / kotlin.math.sinh(2.0))
+        assertEvaluatesTo("sech⁻¹(1)", 0.0)
+        assertEvaluatesTo("csch⁻¹(1)", kotlin.math.ln(1.0 + kotlin.math.sqrt(2.0)))
+        assertEvaluatesTo("coth⁻¹(2)", 0.5 * kotlin.math.ln(3.0))
+
+        assertEvaluationError("csc(0)")
+        assertEvaluationError("sec(90)")
+        assertEvaluationError("cot(0)")
+        assertEvaluationError("csc⁻¹(0.5)")
+        assertEvaluationError("sec⁻¹(0.5)")
+        assertEvaluationError("csch(0)")
+        assertEvaluationError("coth(0)")
+    }
+
+    @Test
+    fun testAnsTokenEvaluationAndImplicitMultiplication() {
+        val ansRes1 = evaluator.evaluate("2Ans + 3", isDegreeMode = true, ansValue = 5.0) as EvalResult.Success
+        assertEquals(13.0, ansRes1.value, 1e-6)
+
+        // Negative Ans wrapped automatically (Ans^2 == (-5)^2 == 25, 2Ans == -10)
+        val ansNegPow = evaluator.evaluate("Ans^2", isDegreeMode = true, ansValue = -5.0) as EvalResult.Success
+        assertEquals(25.0, ansNegPow.value, 1e-6)
+
+        val ansNegMul = evaluator.evaluate("2Ans + 1", isDegreeMode = true, ansValue = -5.0) as EvalResult.Success
+        assertEquals(-9.0, ansNegMul.value, 1e-6)
+
+        val ansPostPercent = evaluator.evaluate("100 + Ans%", isDegreeMode = true, ansValue = 10.0) as EvalResult.Success
+        assertEquals(110.0, ansPostPercent.value, 1e-6)
+    }
+
+    @Test
+    fun testLogBaseYAndYthRootAndPowerOfTwo() {
+        // Logarithm of y with base x: ln(y) / ln(x)
+        assertEvaluatesTo("log₂8", 3.0)
+        assertEvaluatesTo("log₂(8)", 3.0)
+        assertEvaluatesTo("log₁₀1000", 3.0)
+        assertEvaluatesTo("log₁₀(1000)", 3.0)
+        assertEvaluatesTo("log₂0.5", -1.0)
+        assertEvaluatesTo("log₂(0.5)", -1.0)
+        assertEvaluatesTo("3 × log₂(8)", 9.0)
+        assertEvaluatesTo("2log₂8", 6.0)
+
+        assertEvaluationError("log₁5")
+        assertEvaluationError("log₁(5)")
+        assertEvaluationError("log₂(-4)")
+        assertEvaluationError("log₀(8)")
+        assertEvaluationError("log₋₂(8)")
+        assertEvaluationError("log₂(0)")
+
+        // x-th root of y: y^(1/x)
+        assertEvaluatesTo("³√8", 2.0)
+        assertEvaluatesTo("⁴√16", 2.0)
+        assertEvaluatesTo("³√(-27)", -3.0)
+        assertEvaluatesTo("³√-27", -3.0)
+        assertEvaluatesTo("2 × ⁴√16", 4.0)
+        assertEvaluatesTo("2⁴√16", 4.0)
+        assertEvaluatesTo("⁻³√8", 0.5)
+        assertEvaluatesTo("2^(5)", 32.0)
+
+        assertEvaluationError("²√(-4)")
+        assertEvaluationError("⁰√5")
+        assertEvaluationError("⁻²√0")
+
+        // Formatting rules: 12 significant digits & never Infinity / NaN
+        assertEquals("3", (evaluator.evaluate("log₁₀1000") as EvalResult.Success).formatted)
+        assertEquals("0.333333333333", evaluator.formatResult(1.0 / 3.0))
+        assertEquals("0.3", evaluator.formatResult(0.1 + 0.2))
+        assertEquals("Error", evaluator.formatResult(Double.NaN))
+        assertEquals("Error", evaluator.formatResult(Double.POSITIVE_INFINITY))
+        assertEquals("Error", evaluator.formatResult(Double.NEGATIVE_INFINITY))
+    }
 }

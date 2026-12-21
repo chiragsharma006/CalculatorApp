@@ -1,33 +1,368 @@
 package com.calculator.app.ui.components
 
 import androidx.compose.animation.*
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.ui.CalculatorAction
+import com.calculator.app.ui.theme.CalculatorColors
 import com.calculator.app.ui.theme.LocalCalculatorColors
+import com.calculator.app.ui.theme.dropdownColors
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+private fun trigLabel(base: String, isInvMode: Boolean, isHypMode: Boolean): String = buildString {
+    append(base)
+    if (isHypMode) append("h")
+    if (isInvMode) append("⁻¹")
+}
+
+private fun trigFontSize(isInvMode: Boolean, isHypMode: Boolean, normalSp: Float, oneModSp: Float, bothModSp: Float) = when {
+    isInvMode && isHypMode -> bothModSp.sp
+    isInvMode || isHypMode -> oneModSp.sp
+    else -> normalSp.sp
+}
+
+private fun lerpFloat(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
+
+private data class KeyFrame(
+    val x: Dp,
+    val y: Dp,
+    val width: Dp,
+    val height: Dp,
+    val cornerRadius: Dp
+)
+
+private fun lerpKeyFrame(start: KeyFrame, stop: KeyFrame, fraction: Float): KeyFrame = KeyFrame(
+    x = lerp(start.x, stop.x, fraction),
+    y = lerp(start.y, stop.y, fraction),
+    width = lerp(start.width, stop.width, fraction),
+    height = lerp(start.height, stop.height, fraction),
+    cornerRadius = lerp(start.cornerRadius, stop.cornerRadius, fraction)
+)
+
+@Composable
+private fun MorphingKeyButton(
+    stdFrame: KeyFrame,
+    sciFrame: KeyFrame,
+    progress: Float,
+    backgroundColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    text: String? = null,
+    icon: ImageVector? = null,
+    stdFontSp: Float = 0f,
+    sciFontSp: Float = 0f,
+    stdIconDp: Float = 0f,
+    sciIconDp: Float = 0f,
+    fontWeight: FontWeight = FontWeight.SemiBold
+) {
+    val frame = lerpKeyFrame(stdFrame, sciFrame, progress)
+    CalculatorButton(
+        modifier = Modifier
+            .offset(x = frame.x, y = frame.y)
+            .size(width = frame.width, height = frame.height),
+        text = text,
+        icon = icon,
+        iconSize = if (icon != null) lerpFloat(stdIconDp, sciIconDp, progress).dp else 24.dp,
+        backgroundColor = backgroundColor,
+        contentColor = contentColor,
+        fontSize = if (text != null) lerpFloat(stdFontSp, sciFontSp, progress).sp else 24.sp,
+        fontWeight = fontWeight,
+        shapeCornerRadius = frame.cornerRadius,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun ZoomingKeyButton(
+    frame: KeyFrame,
+    appearProgress: Float,
+    backgroundColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    text: String? = null,
+    icon: ImageVector? = null,
+    fontSizeSp: Float = 16f,
+    iconSizeDp: Float = 20f,
+    fontWeight: FontWeight = FontWeight.SemiBold
+) {
+    val clamped = appearProgress.coerceIn(0f, 1f)
+    val zoomScale = lerpFloat(0.72f, 1f, clamped)
+    CalculatorButton(
+        modifier = Modifier
+            .offset(x = frame.x, y = frame.y)
+            .size(width = frame.width, height = frame.height)
+            .graphicsLayer {
+                scaleX = zoomScale
+                scaleY = zoomScale
+                alpha = clamped
+            },
+        text = text,
+        icon = icon,
+        iconSize = iconSizeDp.dp,
+        backgroundColor = backgroundColor,
+        contentColor = contentColor,
+        fontSize = fontSizeSp.sp,
+        fontWeight = fontWeight,
+        shapeCornerRadius = frame.cornerRadius,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun TrigonometryDropdownButton(
+    frame: KeyFrame,
+    appearProgress: Float,
+    isInvMode: Boolean,
+    isHypMode: Boolean,
+    compactLabel: Boolean,
+    useCapsuleStyle: Boolean,
+    colors: CalculatorColors,
+    onAction: (CalculatorAction) -> Unit
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+    val clamped = appearProgress.coerceIn(0f, 1f)
+    val zoomScale = lerpFloat(0.72f, 1f, clamped)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "trigChevronRotation"
+    )
+
+    LaunchedEffect(appearProgress < 0.5f) {
+        if (appearProgress < 0.5f && isExpanded) {
+            isExpanded = false
+        }
+    }
+
+    val isAccent = isExpanded || isHypMode
+    val bgColor = if (isAccent) colors.operatorKeyBg else colors.functionKeyBg
+    val fgColor = if (isAccent) colors.operatorKeyText else colors.functionKeyText
+
+    Box(
+        modifier = Modifier
+            .offset(x = frame.x, y = frame.y)
+            .size(width = frame.width, height = frame.height)
+            .graphicsLayer {
+                scaleX = zoomScale
+                scaleY = zoomScale
+                alpha = clamped
+            }
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(frame.cornerRadius))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = true)
+                ) { isExpanded = !isExpanded },
+            color = bgColor,
+            shape = RoundedCornerShape(frame.cornerRadius),
+            border = if (isAccent) BorderStroke(1.dp, colors.operatorKeyText.copy(alpha = 0.55f)) else null
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = if (compactLabel) 6.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                // Crisp right-triangle icon (standard Trigonometry symbol)
+                Canvas(
+                    modifier = Modifier.size(if (compactLabel) 13.dp else 15.dp)
+                ) {
+                    val path = Path().apply {
+                        moveTo(size.width * 0.12f, size.height * 0.88f)
+                        lineTo(size.width * 0.88f, size.height * 0.88f)
+                        lineTo(size.width * 0.12f, size.height * 0.12f)
+                        close()
+                    }
+                    drawPath(
+                        path = path,
+                        color = fgColor,
+                        style = Stroke(
+                            width = size.width * 0.14f,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(if (compactLabel) 5.dp else 7.dp))
+
+                Text(
+                    text = if (compactLabel) "Trig" else "Trigonometry",
+                    color = fgColor,
+                    fontSize = if (compactLabel) 13.sp else 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.width(3.dp))
+
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Open Trigonometry Menu",
+                    tint = fgColor,
+                    modifier = Modifier
+                        .size(if (compactLabel) 16.dp else 18.dp)
+                        .graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+        }
+
+        val dropdownColors = colors.dropdownColors()
+        val menuShapeCorner = if (useCapsuleStyle) 22.dp else 16.dp
+        val menuBtnCorner = if (useCapsuleStyle) 21.dp else 10.dp
+
+        DropdownMenu(
+            expanded = isExpanded,
+            onDismissRequest = { isExpanded = false },
+            offset = DpOffset(0.dp, 8.dp),
+            shape = RoundedCornerShape(menuShapeCorner),
+            containerColor = dropdownColors.containerBg,
+            tonalElevation = 0.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, dropdownColors.borderColor),
+            modifier = Modifier.width(272.dp)
+        ) {
+            // 2 rows x 4 columns:
+            // Row 1: [2nd], [sin], [cos], [tan]
+            // Row 2: [hyp], [csc], [sec], [cot]
+            val menuTrigFont = trigFontSize(isInvMode, isHypMode, normalSp = 14.5f, oneModSp = 12.5f, bothModSp = 11f)
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Row 1: [2nd], [sin], [cos], [tan]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CalculatorButton(
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        text = "2nd",
+                        backgroundColor = if (isInvMode) colors.equalsKeyBg else dropdownColors.itemBg,
+                        contentColor = if (isInvMode) colors.equalsKeyText else colors.textPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        shapeCornerRadius = menuBtnCorner,
+                        onClick = { onAction(CalculatorAction.ToggleInvMode) }
+                    )
+                    listOf("sin", "cos", "tan").forEach { base ->
+                        val label = trigLabel(base, isInvMode, isHypMode)
+                        CalculatorButton(
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            text = label,
+                            backgroundColor = dropdownColors.itemBg,
+                            contentColor = colors.textPrimary,
+                            fontSize = menuTrigFont,
+                            fontWeight = FontWeight.SemiBold,
+                            shapeCornerRadius = menuBtnCorner,
+                            onClick = {
+                                isExpanded = false
+                                onAction(CalculatorAction.ScientificFunction("$label("))
+                            }
+                        )
+                    }
+                }
+
+                // Row 2: [hyp], [csc], [sec], [cot]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CalculatorButton(
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        text = "hyp",
+                        backgroundColor = if (isHypMode) colors.equalsKeyBg else dropdownColors.itemBg,
+                        contentColor = if (isHypMode) colors.equalsKeyText else colors.textPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        shapeCornerRadius = menuBtnCorner,
+                        onClick = { onAction(CalculatorAction.ToggleHypMode) }
+                    )
+                    listOf("csc", "sec", "cot").forEach { base ->
+                        val label = trigLabel(base, isInvMode, isHypMode)
+                        CalculatorButton(
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            text = label,
+                            backgroundColor = dropdownColors.itemBg,
+                            contentColor = colors.textPrimary,
+                            fontSize = menuTrigFont,
+                            fontWeight = FontWeight.SemiBold,
+                            shapeCornerRadius = menuBtnCorner,
+                            onClick = {
+                                isExpanded = false
+                                onAction(CalculatorAction.ScientificFunction("$label("))
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun KeypadSection(
@@ -35,1337 +370,679 @@ fun KeypadSection(
     isScientificMode: Boolean,
     isDegreeMode: Boolean,
     isInvMode: Boolean,
+    isHypMode: Boolean = false,
+    modeSwitchCount: Int = 0,
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     val configuration = LocalConfiguration.current
     val screenHeightDp = configuration.screenHeightDp
+    val useCapsuleStyle = rememberAreAppIconsRound()
+
+    // Single synchronized morph clock: 0f = Standard layout (4x5), 1f = Scientific layout
+    val morphProgress by animateFloatAsState(
+        targetValue = if (isScientificMode) 1f else 0f,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "keypadLayoutMorph"
+    )
 
     if (isLandscape) {
         // ==========================================
-        // LANDSCAPE KEYPAD: Adaptive 5 rows
+        // LANDSCAPE KEYPAD: Standard (4x5) <-> Scientific (7x5)
+        // Standard keys glide smoothly from Cols 0..3 into Cols 3..6
         // ==========================================
-        Box(
+        BoxWithConstraints(
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = 8.dp, vertical = 2.dp)
-                .animateContentSize(animationSpec = tween(300, easing = FastOutSlowInEasing))
+                .clipToBounds()
         ) {
-            // Keypad Grid: Animated transition between Scientific & Standard
-            AnimatedContent(
-                targetState = isScientificMode,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(220, delayMillis = 40, easing = LinearOutSlowInEasing)) +
-                     scaleIn(initialScale = 0.97f, animationSpec = tween(250, easing = FastOutSlowInEasing)))
-                        .togetherWith(
-                            fadeOut(animationSpec = tween(150, easing = FastOutLinearInEasing)) +
-                            scaleOut(targetScale = 0.99f, animationSpec = tween(150, easing = FastOutLinearInEasing))
-                        )
-                },
-                contentAlignment = Alignment.Center,
-                label = "LandscapeKeypadGridTransition",
-                modifier = Modifier.fillMaxSize()
-            ) { targetScientific ->
-                if (targetScientific) {
-                    // ==========================================
-                    // SCIENTIFIC LANDSCAPE: 7 Columns x 5 Rows
-                    // ==========================================
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Row 1: [sin (sin⁻¹)], [cos (cos⁻¹)], [tan (tan⁻¹)], [AC], [(], [)], [÷]
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "sin⁻¹" else "sin",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "sin⁻¹(" else "sin(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "cos⁻¹" else "cos",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "cos⁻¹(" else "cos(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "tan⁻¹" else "tan",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "tan⁻¹(" else "tan(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "AC",
-                                backgroundColor = colors.clearKeyBg,
-                                contentColor = colors.clearKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ClearAll) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "(",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 22.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisOpen) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = ")",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 22.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisClose) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "÷",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Operator("÷")) }
-                            )
-                        }
+            val totalW = maxWidth
+            val totalH = maxHeight
 
-                        // Row 2: [sinh (sinh⁻¹)], [cosh (cosh⁻¹)], [tanh (tanh⁻¹)], [7], [8], [9], [×]
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "sinh⁻¹" else "sinh",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 12.sp else 14.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "sinh⁻¹(" else "sinh(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "cosh⁻¹" else "cosh",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 12.sp else 14.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "cosh⁻¹(" else "cosh(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "tanh⁻¹" else "tanh",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 12.sp else 14.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "tanh⁻¹(" else "tanh(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "7",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("7")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "8",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("8")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "9",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("9")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "×",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Operator("×")) }
-                            )
-                        }
+            // Standard Landscape (4 cols x 5 rows)
+            val stdColGap = 6.dp
+            val stdRowGap = 4.dp
+            val stdColW = (totalW - stdColGap * 3) / 4
+            val stdMainH = (totalH - stdRowGap * 4) / 5
 
-                        // Row 3: [ln (eˣ)], [log (10ˣ)], [|x| (1/x)], [4], [5], [6], [−]
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "eˣ" else "ln",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "10ˣ" else "log",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "10^(" else "log(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "1/x" else "|x|",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { if (isInvMode) onAction(CalculatorAction.Reciprocal) else onAction(CalculatorAction.ScientificFunction("abs(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "4",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("4")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "5",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("5")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "6",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("6")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "−",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Operator("−")) }
-                            )
-                        }
+            fun stdCell(row: Int, col: Int): KeyFrame = KeyFrame(
+                x = (stdColW + stdColGap) * col,
+                y = (stdMainH + stdRowGap) * row,
+                width = stdColW,
+                height = stdMainH,
+                cornerRadius = if (useCapsuleStyle) minOf(stdColW, stdMainH) / 2 else 11.dp
+            )
 
-                        // Row 4: [e], [π], [x² (x³)], [1], [2], [3], [+]
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "e",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 17.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ConstantE) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "π",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 17.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.ConstantPi) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "x³" else "x²",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 15.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(if (isInvMode) CalculatorAction.PowerCube else CalculatorAction.Square) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "1",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("1")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "2",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("2")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "3",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("3")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "+",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Operator("+")) }
-                            )
-                        }
+            // Scientific Landscape (7 cols x 5 rows: Left 3 cols = Sci controls, Right 4 cols = Standard keys)
+            val sciColGap = 4.dp
+            val sciRowGap = 4.dp
+            val sciColW = (totalW - sciColGap * 6) / 7
+            val sciMainH = (totalH - sciRowGap * 4) / 5
 
-                        // Row 5: [√ (³√)], [^], [!], [0], [.], [%], [=]
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = if (isInvMode) "³√" else "√",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 17.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "^",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 19.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Operator("^")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "!",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 18.sp,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Factorial) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "0",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Number("0")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = ".",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Decimal) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "%",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Percentage) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "=",
-                                backgroundColor = colors.equalsKeyBg,
-                                contentColor = colors.equalsKeyText,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 10.dp,
-                                onClick = { onAction(CalculatorAction.Calculate) }
-                            )
-                        }
-                    }
-                } else {
-                    // STANDARD LANDSCAPE: 5 Rows of 4 Columns
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Row 1: AC, (, ), ÷
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "AC",
-                                backgroundColor = colors.clearKeyBg,
-                                contentColor = colors.clearKeyText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.ClearAll) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "(",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 19.sp,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisOpen) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = ")",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 19.sp,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisClose) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "÷",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Operator("÷")) }
-                            )
-                        }
-
-                        // Row 2: 7, 8, 9, ×
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "7",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("7")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "8",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("8")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "9",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("9")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "×",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Operator("×")) }
-                            )
-                        }
-
-                        // Row 3: 4, 5, 6, −
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "4",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("4")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "5",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("5")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "6",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("6")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "−",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Operator("−")) }
-                            )
-                        }
-
-                        // Row 4: 1, 2, 3, +
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "1",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("1")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "2",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("2")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "3",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("3")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "+",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Operator("+")) }
-                            )
-                        }
-
-                        // Row 5: 0, ., %, =
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "0",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Number("0")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = ".",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Decimal) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "%",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Percentage) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                text = "=",
-                                backgroundColor = colors.equalsKeyBg,
-                                contentColor = colors.equalsKeyText,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 12.dp,
-                                onClick = { onAction(CalculatorAction.Calculate) }
-                            )
-                        }
-                    }
-                }
+            fun sciCell(row: Int, col: Int, spanCols: Int = 1): KeyFrame {
+                val w = sciColW * spanCols + sciColGap * (spanCols - 1)
+                return KeyFrame(
+                    x = (sciColW + sciColGap) * col,
+                    y = (sciMainH + sciRowGap) * row,
+                    width = w,
+                    height = sciMainH,
+                    cornerRadius = if (useCapsuleStyle) minOf(w, sciMainH) / 2 else 10.dp
+                )
             }
+
+            // 1. Scientific-only keys in Columns 0..2
+            if (morphProgress > 0.005f) {
+                val sciScale = lerpFloat(0.72f, 1f, morphProgress)
+                val angleFrame = sciCell(0, 0, spanCols = 2)
+                AngleModeToggleSwitch(
+                    isDegreeMode = isDegreeMode,
+                    onToggle = { onAction(CalculatorAction.ToggleAngleMode) },
+                    colors = colors,
+                    useCapsuleStyle = useCapsuleStyle,
+                    modifier = Modifier
+                        .offset(x = angleFrame.x, y = angleFrame.y)
+                        .size(width = angleFrame.width, height = angleFrame.height)
+                        .graphicsLayer {
+                            scaleX = sciScale
+                            scaleY = sciScale
+                            alpha = morphProgress
+                        }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(0, 2),
+                    appearProgress = morphProgress,
+                    text = "2nd",
+                    backgroundColor = if (isInvMode) colors.operatorKeyBg else colors.functionKeyBg,
+                    contentColor = if (isInvMode) colors.operatorKeyText else colors.functionKeyText,
+                    fontSizeSp = 14f,
+                    fontWeight = FontWeight.Bold,
+                    onClick = { onAction(CalculatorAction.ToggleInvMode) }
+                )
+
+                TrigonometryDropdownButton(
+                    frame = sciCell(1, 0, spanCols = 2),
+                    appearProgress = morphProgress,
+                    isInvMode = isInvMode,
+                    isHypMode = isHypMode,
+                    compactLabel = true,
+                    useCapsuleStyle = useCapsuleStyle,
+                    colors = colors,
+                    onAction = onAction
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(1, 2),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "2ˣ" else "10ˣ",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 14.5f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "2^(" else "10^(")) }
+                )
+
+                ZoomingKeyButton(
+                    frame = sciCell(2, 0),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "eˣ" else "ln",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 15f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(2, 1),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "logₓy" else "log",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = if (isInvMode) 13f else 15f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.LogBaseY) else onAction(CalculatorAction.ScientificFunction("log(")) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(2, 2),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "ˣ√y" else "xʸ",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = if (isInvMode) 14.5f else 16f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.YthRoot) else onAction(CalculatorAction.Operator("^")) }
+                )
+
+                ZoomingKeyButton(
+                    frame = sciCell(3, 0),
+                    appearProgress = morphProgress,
+                    text = "e",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 17f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { onAction(CalculatorAction.ConstantE) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(3, 1),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "³√" else "√",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 17f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(3, 2),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "x³" else "x²",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 15.5f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }
+                )
+
+                ZoomingKeyButton(
+                    frame = sciCell(4, 0),
+                    appearProgress = morphProgress,
+                    text = "π",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 17f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { onAction(CalculatorAction.ConstantPi) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(4, 1),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "|x|" else "!",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = if (isInvMode) 15f else 18f,
+                    fontWeight = FontWeight.Medium,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(4, 2),
+                    appearProgress = morphProgress,
+                    text = "Ans",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 15f,
+                    fontWeight = FontWeight.SemiBold,
+                    onClick = { onAction(CalculatorAction.Answer) }
+                )
+            }
+
+            // 2. Shared 4x5 Standard buttons glide from Cols 0..3 into Cols 3..6
+            MorphingKeyButton(stdCell(0, 0), sciCell(0, 3), morphProgress, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 21f, sciFontSp = 21f, fontWeight = FontWeight.Bold)
+            MorphingKeyButton(stdCell(0, 1), sciCell(0, 4), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 20f, sciFontSp = 22f, fontWeight = FontWeight.Medium)
+            MorphingKeyButton(stdCell(0, 2), sciCell(0, 5), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 20f, sciFontSp = 22f, fontWeight = FontWeight.Medium)
+
+            listOf("÷", "×", "−", "+").forEachIndexed { r, op ->
+                MorphingKeyButton(stdCell(r, 3), sciCell(r, 6), morphProgress, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 24f, sciFontSp = 25f, fontWeight = FontWeight.Medium)
+            }
+
+            listOf("7", "8", "9").forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(1, idx), sciCell(1, 3 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            }
+            listOf("4", "5", "6").forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(2, idx), sciCell(2, 3 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            }
+            listOf("1", "2", "3").forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(3, idx), sciCell(3, 3 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            }
+
+            MorphingKeyButton(stdCell(4, 0), sciCell(4, 3), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 22f, sciFontSp = 24f)
+            MorphingKeyButton(stdCell(4, 1), sciCell(4, 4), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 24f, sciFontSp = 26f, fontWeight = FontWeight.Bold)
+            MorphingKeyButton(stdCell(4, 2), sciCell(4, 5), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 21f, sciFontSp = 22f, fontWeight = FontWeight.SemiBold)
+            MorphingKeyButton(stdCell(4, 3), sciCell(4, 6), morphProgress, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 25f, sciFontSp = 26f, fontWeight = FontWeight.Bold)
         }
     } else {
         // ==========================================
-        // PORTRAIT KEYPAD: Standard / Scientific
+        // PORTRAIT KEYPAD: Standard (4x5) <-> Scientific (5x7)
+        // Standard keys smoothly resize & glide into Scientific Cols 1..4 Rows 2..6
         // ==========================================
-        val sciRowSpacing = when {
-            screenHeightDp < 620 -> 4.dp
-            screenHeightDp < 680 -> 5.dp
-            else -> 6.dp
-        }
+        val sciRowSpacing = if (screenHeightDp < 680) 4.dp else 5.dp
         val sciColSpacing = 4.dp
+        val stdRowSpacing = 10.dp
         val stdColSpacing = 10.dp
 
-        val keypadHeight = when {
+        val sciUtilityHeight = when {
+            screenHeightDp < 620 -> 32.dp
+            screenHeightDp < 680 -> 35.dp
+            else -> 38.dp
+        }
+        val sciKeypadHeight = when {
+            screenHeightDp < 620 -> 334.dp
+            screenHeightDp < 680 -> 366.dp
+            screenHeightDp < 760 -> 398.dp
+            else -> 428.dp
+        }
+        val stdKeypadHeight = when {
             screenHeightDp < 620 -> 330.dp
             screenHeightDp < 680 -> 360.dp
             screenHeightDp < 760 -> 390.dp
             else -> 420.dp
         }
 
-        val sciButtonHeight = (keypadHeight - 4.dp - sciRowSpacing * 6) / 7
-        val stdButtonHeight = (keypadHeight - 4.dp - stdColSpacing * 4) / 5
+        val keypadHeight = lerp(stdKeypadHeight, sciKeypadHeight, morphProgress)
+        val sciMainButtonHeight = (sciKeypadHeight - 4.dp - sciUtilityHeight * 2 - sciRowSpacing * 6) / 5
+        val stdButtonHeight = (stdKeypadHeight - 4.dp - stdRowSpacing * 4) / 5
 
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxWidth()
                 .height(keypadHeight)
                 .padding(horizontal = 10.dp, vertical = 2.dp)
+                .clipToBounds()
         ) {
             val totalWidth = maxWidth
             val sciColWidth = (totalWidth - sciColSpacing * 4) / 5
             val stdColWidth = (totalWidth - stdColSpacing * 3) / 4
 
-            // Keypad Grid: Smooth Animated Transition between Scientific & Standard
-            AnimatedContent(
-                targetState = isScientificMode,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(200, delayMillis = 30, easing = LinearOutSlowInEasing)) +
-                     scaleIn(initialScale = 0.98f, animationSpec = tween(200, easing = FastOutSlowInEasing)))
-                        .togetherWith(
-                            fadeOut(animationSpec = tween(120, easing = FastOutLinearInEasing)) +
-                            scaleOut(targetScale = 0.99f, animationSpec = tween(120, easing = FastOutLinearInEasing))
+            fun stdCell(row: Int, col: Int): KeyFrame = KeyFrame(
+                x = (stdColWidth + stdColSpacing) * col,
+                y = (stdButtonHeight + stdRowSpacing) * row,
+                width = stdColWidth,
+                height = stdButtonHeight,
+                cornerRadius = if (useCapsuleStyle) minOf(stdColWidth, stdButtonHeight) / 2 else 16.dp
+            )
+
+            fun sciCell(row: Int, col: Int, spanCols: Int = 1): KeyFrame {
+                val x = (sciColWidth + sciColSpacing) * col
+                val w = sciColWidth * spanCols + sciColSpacing * (spanCols - 1)
+                val y = if (row < 2) {
+                    (sciUtilityHeight + sciRowSpacing) * row
+                } else {
+                    (sciUtilityHeight + sciRowSpacing) * 2 + (sciMainButtonHeight + sciRowSpacing) * (row - 2)
+                }
+                val h = if (row < 2) sciUtilityHeight else sciMainButtonHeight
+                val r = if (useCapsuleStyle) minOf(w, h) / 2 else if (row < 2) 10.dp else 11.dp
+                return KeyFrame(x, y, w, h, r)
+            }
+
+            // 1. Scientific-only keys (Rows 0..1 + Col 0 of Rows 2..6)
+            if (morphProgress > 0.005f) {
+                val sciScale = lerpFloat(0.72f, 1f, morphProgress)
+
+                // Row 0: [DEG | RAD (span 2)], [2nd], [ln / eˣ], [log / logᵧx]
+                val angleFrame = sciCell(0, 0, spanCols = 2)
+                AngleModeToggleSwitch(
+                    isDegreeMode = isDegreeMode,
+                    onToggle = { onAction(CalculatorAction.ToggleAngleMode) },
+                    colors = colors,
+                    useCapsuleStyle = useCapsuleStyle,
+                    modifier = Modifier
+                        .offset(x = angleFrame.x, y = angleFrame.y)
+                        .size(width = angleFrame.width, height = angleFrame.height)
+                        .graphicsLayer {
+                            scaleX = sciScale
+                            scaleY = sciScale
+                            alpha = morphProgress
+                        }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(0, 2),
+                    appearProgress = morphProgress,
+                    text = "2nd",
+                    backgroundColor = if (isInvMode) colors.operatorKeyBg else colors.functionKeyBg,
+                    contentColor = if (isInvMode) colors.operatorKeyText else colors.functionKeyText,
+                    fontSizeSp = 14f,
+                    fontWeight = FontWeight.Bold,
+                    onClick = { onAction(CalculatorAction.ToggleInvMode) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(0, 3),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "eˣ" else "ln",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = if (isInvMode) 14.5f else 15.5f,
+                    onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(0, 4),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "logₓy" else "log",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = if (isInvMode) 13f else 15f,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.LogBaseY) else onAction(CalculatorAction.ScientificFunction("log(")) }
+                )
+
+                // Row 1: [Trigonometry ▾ (span 3)], [10ˣ / 2ˣ], [xʸ / ˣ√y]
+                TrigonometryDropdownButton(
+                    frame = sciCell(1, 0, spanCols = 3),
+                    appearProgress = morphProgress,
+                    isInvMode = isInvMode,
+                    isHypMode = isHypMode,
+                    compactLabel = false,
+                    useCapsuleStyle = useCapsuleStyle,
+                    colors = colors,
+                    onAction = onAction
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(1, 3),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "2ˣ" else "10ˣ",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = 14.5f,
+                    onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "2^(" else "10^(")) }
+                )
+                ZoomingKeyButton(
+                    frame = sciCell(1, 4),
+                    appearProgress = morphProgress,
+                    text = if (isInvMode) "ˣ√y" else "xʸ",
+                    backgroundColor = colors.functionKeyBg,
+                    contentColor = colors.functionKeyText,
+                    fontSizeSp = if (isInvMode) 14.5f else 15.5f,
+                    onClick = { if (isInvMode) onAction(CalculatorAction.YthRoot) else onAction(CalculatorAction.Operator("^")) }
+                )
+
+                // Col 0 of Rows 2..6: e, √/³√, x²/x³, π, !/|x|
+                ZoomingKeyButton(sciCell(2, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantE) }, text = "e", fontSizeSp = 22f)
+                ZoomingKeyButton(sciCell(3, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }, text = if (isInvMode) "³√" else "√", fontSizeSp = 21f)
+                ZoomingKeyButton(sciCell(4, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }, text = if (isInvMode) "x³" else "x²", fontSizeSp = 19f)
+                ZoomingKeyButton(sciCell(5, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantPi) }, text = "π", fontSizeSp = 22f)
+                ZoomingKeyButton(sciCell(6, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }, text = if (isInvMode) "|x|" else "!", fontSizeSp = if (isInvMode) 16f else 23f)
+            }
+
+            // 2. Shared 4x5 Standard buttons smoothly resize & glide into Scientific Cols 1..4, Rows 2..6
+            MorphingKeyButton(stdCell(0, 0), sciCell(2, 1), morphProgress, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 28f, sciFontSp = 25f, fontWeight = FontWeight.Bold)
+            MorphingKeyButton(stdCell(0, 1), sciCell(2, 2), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 30f, sciFontSp = 26f)
+            MorphingKeyButton(stdCell(0, 2), sciCell(2, 3), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 30f, sciFontSp = 26f)
+
+            listOf("÷", "×", "−", "+").forEachIndexed { r, op ->
+                MorphingKeyButton(stdCell(r, 3), sciCell(r + 2, 4), morphProgress, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 34f, sciFontSp = 30f, fontWeight = FontWeight.Medium)
+            }
+
+            listOf("7", "8", "9").forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(1, idx), sciCell(3, 1 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+            }
+            listOf("4", "5", "6").forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(2, idx), sciCell(4, 1 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+            }
+            listOf("1", "2", "3").forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(3, idx), sciCell(5, 1 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+            }
+
+            MorphingKeyButton(stdCell(4, 0), sciCell(6, 1), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 32f, sciFontSp = 29.5f)
+            MorphingKeyButton(stdCell(4, 1), sciCell(6, 2), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 34f, sciFontSp = 32f, fontWeight = FontWeight.Bold)
+            MorphingKeyButton(stdCell(4, 2), sciCell(6, 3), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 30f, sciFontSp = 26f)
+            MorphingKeyButton(stdCell(4, 3), sciCell(6, 4), morphProgress, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 35f, sciFontSp = 33f, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/**
+ * Animated toggle button for swapping between Standard and Scientific calculator modes.
+ * Performs a 3D Y-axis flip and color morph swapping between Calculate and Science icons
+ * whenever triggered by a user mode switch ([modeSwitchCount] > 0), without outer zoom/pop scaling.
+ */
+@Composable
+fun ScienceModeToggleButton(
+    isScientificMode: Boolean,
+    modeSwitchCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 22.dp,
+    shapeCornerRadius: Dp = 11.dp,
+    showBackground: Boolean = true,
+    colors: CalculatorColors = LocalCalculatorColors.current
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = tween(durationMillis = 80),
+        label = "sciTogglePressScale"
+    )
+
+    // Animate 0f -> 1f only after a user-initiated switch (skip on initial launch)
+    val swapProgress = remember { Animatable(if (modeSwitchCount > 0) 0f else 1f) }
+    LaunchedEffect(modeSwitchCount) {
+        if (modeSwitchCount > 0) {
+            swapProgress.snapTo(0f)
+            swapProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val p = swapProgress.value.coerceIn(0f, 1f)
+    val showTargetFace = p >= 0.5f
+
+    val fromBg = if (isScientificMode) colors.functionKeyBg else colors.operatorKeyBg
+    val toBg = if (isScientificMode) colors.operatorKeyBg else colors.functionKeyBg
+    val fromTint = if (showBackground) {
+        if (isScientificMode) colors.functionKeyText else colors.operatorKeyText
+    } else {
+        if (isScientificMode) colors.textPrimary else colors.operatorKeyText
+    }
+    val toTint = if (showBackground) {
+        if (isScientificMode) colors.operatorKeyText else colors.functionKeyText
+    } else {
+        if (isScientificMode) colors.operatorKeyText else colors.textPrimary
+    }
+
+    val activeBg = if (!showBackground) Color.Transparent else if (modeSwitchCount > 0) lerp(fromBg, toBg, p) else toBg
+    val activeTint = if (modeSwitchCount > 0) lerp(fromTint, toTint, p) else toTint
+
+    val targetIcon = if (isScientificMode) Icons.Default.Calculate else Icons.Default.Science
+    val fromIcon = if (isScientificMode) Icons.Default.Science else Icons.Default.Calculate
+    val displayIcon = if (showTargetFace) targetIcon else fromIcon
+
+    val flipRotationY = if (modeSwitchCount > 0) {
+        if (!showTargetFace) (p / 0.5f) * 90f else -((1f - p) / 0.5f) * 90f
+    } else 0f
+
+    val clipShape = if (showBackground) RoundedCornerShape(shapeCornerRadius) else CircleShape
+
+    Box(
+        modifier = modifier
+            .scale(pressScale)
+            .clip(clipShape)
+            .then(if (showBackground) Modifier.background(activeBg) else Modifier)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true)
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = displayIcon,
+            contentDescription = if (isScientificMode) "Switch to Standard Mode" else "Switch to Scientific Mode",
+            tint = activeTint,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    rotationY = flipRotationY
+                    cameraDistance = 12f * density
+                }
+        )
+    }
+}
+
+/**
+ * Segmented toggle switch for switching between Degrees (DEG) and Radians (RAD).
+ * Features a sliding pill indicator, smooth tap-to-switch animations,
+ * and continuous 1:1 finger dragging with lift feedback, velocity snapping, and haptics.
+ */
+@Composable
+fun AngleModeToggleSwitch(
+    isDegreeMode: Boolean,
+    onToggle: () -> Unit,
+    colors: CalculatorColors,
+    modifier: Modifier = Modifier,
+    useCapsuleStyle: Boolean = false
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentIsDegree by rememberUpdatedState(isDegreeMode)
+    val currentOnToggle by rememberUpdatedState(onToggle)
+
+    val options = remember { listOf("DEG", "RAD") }
+    var isDragging by remember { mutableStateOf(false) }
+    val pillPosition = remember { Animatable(if (isDegreeMode) 0f else 1f) }
+
+    LaunchedEffect(isDegreeMode) {
+        if (!isDragging) {
+            val target = if (isDegreeMode) 0f else 1f
+            if (pillPosition.value != target) {
+                pillPosition.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                )
+            }
+        }
+    }
+
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.05f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "angleThumbScale"
+    )
+
+    val clampedPos = pillPosition.value.coerceIn(0f, 1f)
+    val outerCorner = if (useCapsuleStyle) 50.dp else 10.dp
+    val thumbCorner = if (useCapsuleStyle) 50.dp else 8.dp
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(outerCorner))
+            .pointerInput(Unit) {
+                var dragPos = 0f
+                var lastHapticIndex = -1
+                val velocityTracker = VelocityTracker()
+
+                fun finishDrag(targetIndex: Int) {
+                    isDragging = false
+                    val wantDegree = (targetIndex == 0)
+                    if (wantDegree != currentIsDegree) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnToggle()
+                    }
+                    coroutineScope.launch {
+                        pillPosition.animateTo(
+                            targetValue = targetIndex.toFloat(),
+                            animationSpec = spring(
+                                dampingRatio = 0.82f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
                         )
-                },
-                contentAlignment = Alignment.Center,
-                label = "PortraitKeypadTransition",
-                modifier = Modifier.fillMaxSize()
-            ) { targetScientific ->
-                if (targetScientific) {
-                    val rowSpacing = sciRowSpacing
-                    val colSpacing = sciColSpacing
+                    }
+                }
 
-                    // ==========================================
-                    // SCIENTIFIC PORTRAIT: 5 Columns x 7 Rows
-                    // ==========================================
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(rowSpacing)
-                    ) {
-                        // Row 1: [sin (sin⁻¹)], [cos (cos⁻¹)], [tan (tan⁻¹)], [ln (eˣ)], [log (10ˣ)]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "sin⁻¹" else "sin",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "sin⁻¹(" else "sin(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "cos⁻¹" else "cos",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "cos⁻¹(" else "cos(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "tan⁻¹" else "tan",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.sp else 15.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "tan⁻¹(" else "tan(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "eˣ" else "ln",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 14.5.sp else 16.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "10ˣ" else "log",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 13.5.sp else 15.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "10^(" else "log(")) }
-                            )
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        dragPos = pillPosition.value.coerceIn(0f, 1f)
+                        lastHapticIndex = dragPos.roundToInt().coerceIn(0, 1)
+                        isDragging = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onDragEnd = {
+                        val vx = velocityTracker.calculateVelocity().x
+                        val targetIndex = when {
+                            vx > 250f -> 1
+                            vx < -250f -> 0
+                            else -> dragPos.roundToInt().coerceIn(0, 1)
                         }
-
-                        // Row 2: [sinh (sinh⁻¹)], [cosh (cosh⁻¹)], [tanh (tanh⁻¹)], [|x| (1/x)], [x² (x³)]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "sinh⁻¹" else "sinh",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 12.sp else 14.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "sinh⁻¹(" else "sinh(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "cosh⁻¹" else "cosh",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 12.sp else 14.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "cosh⁻¹(" else "cosh(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "tanh⁻¹" else "tanh",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = if (isInvMode) 12.sp else 14.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "tanh⁻¹(" else "tanh(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "1/x" else "|x|",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 15.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { if (isInvMode) onAction(CalculatorAction.Reciprocal) else onAction(CalculatorAction.ScientificFunction("abs(")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "x³" else "x²",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 15.5.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(if (isInvMode) CalculatorAction.PowerCube else CalculatorAction.Square) }
-                            )
+                        finishDrag(targetIndex)
+                    },
+                    onDragCancel = {
+                        finishDrag(dragPos.roundToInt().coerceIn(0, 1))
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        val slotWidth = (size.width / 2f).coerceAtLeast(1f)
+                        dragPos = (dragPos + dragAmount / slotWidth).coerceIn(0f, 1f)
+                        val nearestIndex = dragPos.roundToInt().coerceIn(0, 1)
+                        if (nearestIndex != lastHapticIndex) {
+                            lastHapticIndex = nearestIndex
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-
-                        // Row 3: [e], [AC], [(], [)], [÷]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "e",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 21.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ConstantE) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "AC",
-                                backgroundColor = colors.clearKeyBg,
-                                contentColor = colors.clearKeyText,
-                                fontSize = 25.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ClearAll) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "(",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 27.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisOpen) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = ")",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 27.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisClose) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "÷",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Operator("÷")) }
-                            )
-                        }
-
-                        // Row 4: [√(³√)], [7], [8], [9], [×]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = if (isInvMode) "³√" else "√",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 21.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "7",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("7")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "8",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("8")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "9",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("9")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "×",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Operator("×")) }
-                            )
-                        }
-
-                        // Row 5: [^], [4], [5], [6], [−]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "^",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 24.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Operator("^")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "4",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("4")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "5",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("5")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "6",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("6")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "−",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Operator("−")) }
-                            )
-                        }
-
-                        // Row 6: [π], [1], [2], [3], [+]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "π",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 22.sp,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.ConstantPi) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "1",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("1")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "2",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("2")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "3",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("3")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "+",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Operator("+")) }
-                            )
-                        }
-
-                        // Row 7: [!], [0], [.], [%], [=]
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colSpacing)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "!",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Factorial) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "0",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 29.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Number("0")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = ".",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Decimal) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "%",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Percentage) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(sciColWidth).height(sciButtonHeight),
-                                text = "=",
-                                backgroundColor = colors.equalsKeyBg,
-                                contentColor = colors.equalsKeyText,
-                                fontSize = 33.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 11.dp,
-                                onClick = { onAction(CalculatorAction.Calculate) }
-                            )
+                        coroutineScope.launch {
+                            pillPosition.snapTo(dragPos)
                         }
                     }
-                } else {
-                    // ==========================================
-                    // STANDARD PORTRAIT: 4 Columns x 5 Rows
-                    // ==========================================
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(stdColSpacing)
+                )
+            },
+        color = colors.functionKeyBg,
+        shape = RoundedCornerShape(outerCorner)
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .padding(2.5.dp)
+                .fillMaxSize()
+        ) {
+            val tabWidth = maxWidth / options.size
+            val tabWidthPx = with(density) { tabWidth.toPx() }
+
+            // Continuous sliding pill thumb synced with drag & tap animations
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((clampedPos * tabWidthPx).roundToInt(), 0) }
+                    .width(tabWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = thumbScale
+                        scaleY = thumbScale
+                    }
+                    .clip(RoundedCornerShape(thumbCorner))
+                    .background(colors.operatorKeyBg)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                options.forEachIndexed { index, label ->
+                    val activeFraction = (1f - abs(clampedPos - index)).coerceIn(0f, 1f)
+                    val textColor = lerp(colors.textSecondary, colors.operatorKeyText, activeFraction)
+                    val isSelected = (index == 0 && isDegreeMode) || (index == 1 && !isDegreeMode)
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(thumbCorner))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!isDragging && !isSelected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnToggle()
+                                }
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        // Standard Row 1: AC, (, ), ÷
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "AC",
-                                backgroundColor = colors.clearKeyBg,
-                                contentColor = colors.clearKeyText,
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.ClearAll) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "(",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 30.sp,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisOpen) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = ")",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 30.sp,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.ParenthesisClose) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "÷",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Operator("÷")) }
-                            )
-                        }
-
-                        // Standard Row 2: 7, 8, 9, ×
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "7",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("7")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "8",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("8")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "9",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("9")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "×",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Operator("×")) }
-                            )
-                        }
-
-                        // Standard Row 3: 4, 5, 6, −
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "4",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("4")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "5",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("5")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "6",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("6")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "−",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Operator("−")) }
-                            )
-                        }
-
-                        // Standard Row 4: 1, 2, 3, +
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "1",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("1")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "2",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("2")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "3",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("3")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "+",
-                                backgroundColor = colors.operatorKeyBg,
-                                contentColor = colors.operatorKeyText,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Medium,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Operator("+")) }
-                            )
-                        }
-
-                        // Standard Row 5: 0, ., %, =
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "0",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Number("0")) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = ".",
-                                backgroundColor = colors.numberKeyBg,
-                                contentColor = colors.numberKeyText,
-                                fontSize = 34.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Decimal) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "%",
-                                backgroundColor = colors.functionKeyBg,
-                                contentColor = colors.functionKeyText,
-                                fontSize = 30.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Percentage) }
-                            )
-                            CalculatorButton(
-                                modifier = Modifier.width(stdColWidth).height(stdButtonHeight),
-                                text = "=",
-                                backgroundColor = colors.equalsKeyBg,
-                                contentColor = colors.equalsKeyText,
-                                fontSize = 35.sp,
-                                fontWeight = FontWeight.Bold,
-                                shapeCornerRadius = 16.dp,
-                                onClick = { onAction(CalculatorAction.Calculate) }
-                            )
-                        }
+                        Text(
+                            text = label,
+                            color = textColor,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (activeFraction > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.graphicsLayer {
+                                val s = 1f + (0.05f * activeFraction)
+                                scaleX = s
+                                scaleY = s
+                            }
+                        )
                     }
                 }
             }
