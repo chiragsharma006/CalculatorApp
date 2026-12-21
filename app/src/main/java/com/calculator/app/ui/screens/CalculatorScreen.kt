@@ -794,7 +794,7 @@ private fun CalculatorOptionsMenu(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Version 1.4.1 & tools suite",
+                        text = "Version 1.5.0 & tools suite",
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )

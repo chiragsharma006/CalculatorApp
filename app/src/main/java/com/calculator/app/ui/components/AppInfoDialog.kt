@@ -56,7 +56,7 @@ fun AppInfoDialog(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Version 1.4.1 • All-in-One Suite",
+                        text = "Version 1.5.0 • All-in-One Suite",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.operatorKeyText
