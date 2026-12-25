@@ -319,7 +319,6 @@ private fun ToolCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalCalculatorColors.current
-    var textFontSize by remember { mutableStateOf(15.sp) }
 
     Surface(
         modifier = modifier
@@ -357,17 +356,12 @@ private fun ToolCard(
 
             Text(
                 text = tool.title,
-                fontSize = textFontSize,
-                lineHeight = (textFontSize.value * 1.25f).sp,
+                fontSize = 14.5.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.numberKeyText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = { result ->
-                    if (result.hasVisualOverflow && textFontSize > 13.sp) {
-                        textFontSize = (textFontSize.value - 0.5f).sp
-                    }
-                },
                 modifier = Modifier.weight(1f)
             )
         }

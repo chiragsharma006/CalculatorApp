@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -15,25 +18,37 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,29 +56,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -133,6 +151,11 @@ fun UnitConverterScreen(
 
     // Default active field with cursor is the FROM section as requested
     var activeTarget by remember(selectedCategory) { mutableStateOf(ActiveUnitField.FROM) }
+    var pickerTarget by remember(selectedCategory) { mutableStateOf<ActiveUnitField?>(null) }
+
+    BackHandler(enabled = isLandscape && pickerTarget != null) {
+        pickerTarget = null
+    }
 
     // Swap animation trigger counter
     var swapAnimationCount by remember { mutableIntStateOf(0) }
@@ -348,6 +371,10 @@ fun UnitConverterScreen(
                         onCursorChange = { inputCursorIndex = it },
                         onCut = ::handleCut,
                         onPaste = ::handlePaste,
+                        openPickerTarget = pickerTarget,
+                        onTogglePicker = { field ->
+                            pickerTarget = if (pickerTarget == field) null else field
+                        },
                         isLandscape = true
                     )
 
@@ -372,21 +399,69 @@ fun UnitConverterScreen(
                     modifier = Modifier.fillMaxHeight()
                 )
 
-                // Right Column: Dedicated On-Screen Numpad with Swap Toggle in Row 4
-                ConverterNumpad(
-                    onDigit = ::handleDigit,
-                    onDecimal = ::handleDecimal,
-                    onDoubleZero = ::handleDoubleZero,
-                    onToggleSign = ::handleToggleSign,
-                    onClear = ::handleClear,
-                    onBackspace = ::handleBackspace,
-                    onSwap = handleSwap,
-                    swapTrigger = swapAnimationCount,
-                    isLandscape = true,
+                // Right Column: Dedicated On-Screen Numpad with landscape unit dropdown overlay
+                Box(
                     modifier = Modifier
                         .weight(0.52f)
-                        .fillMaxHeight()
-                )
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ConverterNumpad(
+                        onDigit = ::handleDigit,
+                        onDecimal = ::handleDecimal,
+                        onDoubleZero = ::handleDoubleZero,
+                        onToggleSign = ::handleToggleSign,
+                        onClear = ::handleClear,
+                        onBackspace = ::handleBackspace,
+                        onSwap = handleSwap,
+                        swapTrigger = swapAnimationCount,
+                        isLandscape = true,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    if (pickerTarget != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(colors.background.copy(alpha = 0.58f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { pickerTarget = null }
+                        )
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = pickerTarget != null,
+                        enter = slideInVertically(
+                            initialOffsetY = { it },
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                        ) + fadeIn(tween(durationMillis = 180)),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it },
+                            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(durationMillis = 140)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.95f)
+                    ) {
+                        val targetField = pickerTarget ?: ActiveUnitField.FROM
+                        val selectedForTarget = if (targetField == ActiveUnitField.FROM) fromUnit else toUnit
+                        LandscapeUnitPickerOverlay(
+                            title = if (targetField == ActiveUnitField.FROM) "From Unit" else "To Unit",
+                            units = units,
+                            selectedUnit = selectedForTarget,
+                            onSelect = { chosen ->
+                                if (targetField == ActiveUnitField.FROM) fromUnit = chosen else toUnit = chosen
+                                pickerTarget = null
+                            },
+                            onDismiss = { pickerTarget = null },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         } else {
             // PORTRAIT: Top Section (Category chips + Merged Card + Backgroundless Live Banner) + Bottom Numpad
@@ -427,6 +502,10 @@ fun UnitConverterScreen(
                         onCursorChange = { inputCursorIndex = it },
                         onCut = ::handleCut,
                         onPaste = ::handlePaste,
+                        openPickerTarget = pickerTarget,
+                        onTogglePicker = { field ->
+                            pickerTarget = if (pickerTarget == field) null else field
+                        },
                         isLandscape = false
                     )
 
@@ -459,6 +538,36 @@ fun UnitConverterScreen(
                     isLandscape = false,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                 )
+            }
+
+            // Portrait History-style Bottom Sheet unit selector with search bar
+            val activePickerTarget = pickerTarget
+            if (activePickerTarget != null) {
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                val selectedForTarget = if (activePickerTarget == ActiveUnitField.FROM) fromUnit else toUnit
+                ModalBottomSheet(
+                    onDismissRequest = { pickerTarget = null },
+                    sheetState = sheetState,
+                    containerColor = colors.surface,
+                    dragHandle = {
+                        BottomSheetDefaults.DragHandle(color = colors.textSecondary.copy(alpha = 0.5f))
+                    }
+                ) {
+                    UnitPickerSheetBody(
+                        title = if (activePickerTarget == ActiveUnitField.FROM) "From Unit" else "To Unit",
+                        units = units,
+                        selectedUnit = selectedForTarget,
+                        isLandscape = false,
+                        onSelect = { chosen ->
+                            if (activePickerTarget == ActiveUnitField.FROM) fromUnit = chosen else toUnit = chosen
+                            pickerTarget = null
+                        },
+                        onDismiss = { pickerTarget = null },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.72f)
+                    )
+                }
             }
         }
     }
@@ -524,6 +633,8 @@ private fun MergedConversionCard(
     onCursorChange: ((Int) -> Unit)? = null,
     onCut: (() -> Unit)? = null,
     onPaste: ((String) -> Unit)? = null,
+    openPickerTarget: ActiveUnitField? = null,
+    onTogglePicker: ((ActiveUnitField) -> Unit)? = null,
     isLandscape: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -609,6 +720,8 @@ private fun MergedConversionCard(
                     onPaste = if (activeTarget == ActiveUnitField.FROM) onPaste else null,
                     cursorIndex = if (activeTarget == ActiveUnitField.FROM) cursorIndex else 0,
                     onCursorChange = if (activeTarget == ActiveUnitField.FROM) onCursorChange else null,
+                    isPickerOpen = openPickerTarget == ActiveUnitField.FROM,
+                    onTogglePicker = onTogglePicker?.let { toggle -> { toggle(ActiveUnitField.FROM) } },
                     isLandscape = isLandscape
                 )
             }
@@ -649,6 +762,8 @@ private fun MergedConversionCard(
                     onPaste = if (activeTarget == ActiveUnitField.TO) onPaste else null,
                     cursorIndex = if (activeTarget == ActiveUnitField.TO) cursorIndex else 0,
                     onCursorChange = if (activeTarget == ActiveUnitField.TO) onCursorChange else null,
+                    isPickerOpen = openPickerTarget == ActiveUnitField.TO,
+                    onTogglePicker = onTogglePicker?.let { toggle -> { toggle(ActiveUnitField.TO) } },
                     isLandscape = isLandscape
                 )
             }
@@ -670,15 +785,19 @@ private fun ConversionUnitRow(
     onPaste: ((String) -> Unit)? = null,
     cursorIndex: Int = 0,
     onCursorChange: ((Int) -> Unit)? = null,
+    isPickerOpen: Boolean = false,
+    onTogglePicker: (() -> Unit)? = null,
     isLandscape: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = LocalCalculatorColors.current
     val system = LocalNumberingSystem.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(isActive) {
         if (isActive) {
+            keyboardController?.hide()
             try {
                 focusRequester.requestFocus()
             } catch (_: Throwable) {}
@@ -704,6 +823,7 @@ private fun ConversionUnitRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = {
+                keyboardController?.hide()
                 onClick()
                 try {
                     focusRequester.requestFocus()
@@ -722,7 +842,14 @@ private fun ConversionUnitRow(
                 fontWeight = FontWeight.SemiBold,
                 color = if (isActive) colors.operatorKeyText else colors.textSecondary
             )
-            UnitDropdownPicker(units = units, selectedUnit = unit, onSelect = onSelectUnit, isLandscape = isLandscape)
+            UnitDropdownPicker(
+                units = units,
+                selectedUnit = unit,
+                onSelect = onSelectUnit,
+                isExternalOpen = isPickerOpen,
+                onExternalToggle = onTogglePicker,
+                isLandscape = isLandscape
+            )
         }
 
         Spacer(modifier = Modifier.height(if (isLandscape) 2.dp else 4.dp))
@@ -914,110 +1041,315 @@ fun UnitDropdownPicker(
     units: List<UnitItem>,
     selectedUnit: UnitItem,
     onSelect: (UnitItem) -> Unit,
+    isExternalOpen: Boolean = false,
+    onExternalToggle: (() -> Unit)? = null,
     isLandscape: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
-    var expanded by remember { mutableStateOf(false) }
 
-    Box {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (expanded) colors.operatorKeyBg else colors.functionKeyBg,
-            border = BorderStroke(
-                1.dp,
-                if (expanded) colors.operatorKeyText.copy(alpha = 0.5f) else colors.textSecondary.copy(alpha = 0.18f)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = colors.functionKeyBg,
+        border = BorderStroke(
+            1.dp,
+            if (isExternalOpen) colors.operatorKeyText.copy(alpha = 0.65f) else colors.textSecondary.copy(alpha = 0.18f)
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onExternalToggle?.invoke() }
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (isLandscape) 8.dp else 10.dp,
+                vertical = if (isLandscape) 2.5.dp else 5.dp
             ),
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { expanded = true }
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 6.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = if (isLandscape) 8.dp else 10.dp,
-                    vertical = if (isLandscape) 2.5.dp else 5.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 6.dp)
+            Text(
+                text = selectedUnit.name,
+                fontSize = if (isLandscape) 12.sp else 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = selectedUnit.symbol,
+                fontSize = if (isLandscape) 11.sp else 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.operatorKeyText
+            )
+            Icon(
+                imageVector = Icons.Default.ArrowDropDown,
+                contentDescription = "Select unit",
+                tint = colors.operatorKeyText,
+                modifier = Modifier.size(if (isLandscape) 16.dp else 18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LandscapeUnitPickerOverlay(
+    title: String,
+    units: List<UnitItem>,
+    selectedUnit: UnitItem,
+    onSelect: (UnitItem) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalculatorColors.current
+
+    Surface(
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 12.dp, bottomEnd = 12.dp),
+        color = colors.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 16.dp,
+        border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.16f)),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Sheet drag handle pill matching HistoryBottomSheet
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 2.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = selectedUnit.name,
-                    fontSize = if (isLandscape) 12.sp else 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Box(
+                    modifier = Modifier
+                        .width(34.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.textSecondary.copy(alpha = 0.45f))
                 )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = colors.operatorKeyBg,
-                    modifier = Modifier.padding(vertical = 1.dp)
+            }
+
+            UnitPickerSheetBody(
+                title = title,
+                units = units,
+                selectedUnit = selectedUnit,
+                isLandscape = true,
+                onSelect = onSelect,
+                onDismiss = onDismiss,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnitPickerSheetBody(
+    title: String,
+    units: List<UnitItem>,
+    selectedUnit: UnitItem,
+    isLandscape: Boolean,
+    onSelect: (UnitItem) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalculatorColors.current
+    val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+    var searchQuery by remember(title, units) { mutableStateOf("") }
+    var isSearchFocused by remember { mutableStateOf(false) }
+
+    val filteredUnits = remember(units, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) units
+        else units.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.symbol.contains(q, ignoreCase = true) ||
+                it.id.contains(q, ignoreCase = true)
+        }
+    }
+
+    LaunchedEffect(title, selectedUnit.id) {
+        if (searchQuery.isEmpty()) {
+            val idx = units.indexOfFirst { it.id == selectedUnit.id }
+            if (idx > 0) {
+                listState.scrollToItem((idx - 1).coerceAtLeast(0))
+            }
+        }
+    }
+
+    Column(modifier = modifier) {
+        // Single-line Header: Heading + Search Bar + Close button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (isLandscape) 12.dp else 18.dp,
+                    end = if (isLandscape) 6.dp else 10.dp,
+                    top = if (isLandscape) 4.dp else 4.dp,
+                    bottom = if (isLandscape) 8.dp else 12.dp
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp)
+        ) {
+            Text(
+                text = title,
+                fontSize = if (isLandscape) 14.5.sp else 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false
+            )
+
+            Surface(
+                color = colors.background.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(if (isLandscape) 11.dp else 12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isSearchFocused) colors.operatorKeyText else colors.textSecondary.copy(alpha = 0.22f)
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(if (isLandscape) 34.dp else 38.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = if (isLandscape) 9.dp else 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = selectedUnit.symbol,
-                        fontSize = if (isLandscape) 10.5.sp else 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.operatorKeyText,
-                        modifier = Modifier.padding(
-                            horizontal = if (isLandscape) 5.dp else 6.dp,
-                            vertical = if (isLandscape) 1.dp else 2.dp
-                        )
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = "Search units",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(if (isLandscape) 15.dp else 17.dp)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search...",
+                                color = colors.textSecondary.copy(alpha = 0.7f),
+                                fontSize = if (isLandscape) 12.5.sp else 13.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = if (isLandscape) 12.5.sp else 13.5.sp,
+                                color = colors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(colors.operatorKeyText),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { isSearchFocused = it.isFocused }
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(if (isLandscape) 22.dp else 24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(if (isLandscape) 13.dp else 15.dp)
+                            )
+                        }
+                    }
                 }
+            }
+
+            IconButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    onDismiss()
+                },
+                modifier = Modifier.size(if (isLandscape) 30.dp else 34.dp)
+            ) {
                 Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
-                    contentDescription = "Select unit",
-                    tint = colors.operatorKeyText,
-                    modifier = Modifier.size(if (isLandscape) 16.dp else 18.dp)
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(if (isLandscape) 18.dp else 20.dp)
                 )
             }
         }
 
-        val dropdownColors = colors.dropdownColors()
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            offset = DpOffset(0.dp, 8.dp),
-            shape = RoundedCornerShape(18.dp),
-            containerColor = dropdownColors.containerBg,
-            tonalElevation = 0.dp,
-            shadowElevation = 16.dp,
-            border = BorderStroke(1.dp, dropdownColors.borderColor),
-            modifier = Modifier
-                .widthIn(min = 230.dp, max = 290.dp)
-                .heightIn(max = 380.dp)
-        ) {
-            units.forEach { unit ->
-                val isSelected = unit.id == selectedUnit.id
-                DropdownMenuItem(
-                    text = {
+        HorizontalDivider(
+            color = colors.textSecondary.copy(alpha = 0.15f),
+            thickness = 1.dp,
+            modifier = if (isLandscape) Modifier else Modifier.padding(horizontal = 20.dp)
+        )
+
+        if (filteredUnits.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No matching units",
+                    fontSize = if (isLandscape) 13.5.sp else 15.sp,
+                    color = colors.textSecondary
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    horizontal = if (isLandscape) 12.dp else 20.dp,
+                    vertical = if (isLandscape) 8.dp else 12.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
+            ) {
+                items(filteredUnits, key = { it.id }) { unit ->
+                    val isSelected = unit.id == selectedUnit.id
+                    Surface(
+                        color = if (isSelected) colors.operatorKeyBg.copy(alpha = 0.85f) else colors.functionKeyBg.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(if (isLandscape) 12.dp else 14.dp),
+                        border = if (isSelected) BorderStroke(1.dp, colors.operatorKeyText.copy(alpha = 0.45f)) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(if (isLandscape) 12.dp else 14.dp))
+                            .clickable {
+                                focusManager.clearFocus()
+                                onSelect(unit)
+                            }
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = if (isLandscape) 12.dp else 14.dp,
+                                    vertical = if (isLandscape) 9.dp else 12.dp
+                                ),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 10.dp else 12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (isSelected) colors.equalsKeyBg else dropdownColors.itemBg,
-                                    modifier = Modifier.widthIn(min = 36.dp)
-                                ) {
-                                    Text(
-                                        text = unit.symbol,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) colors.equalsKeyText else colors.textPrimary,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                    )
-                                }
+                                Text(
+                                    text = unit.symbol,
+                                    fontSize = if (isLandscape) 12.5.sp else 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) colors.operatorKeyText else colors.textSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.widthIn(min = if (isLandscape) 34.dp else 40.dp)
+                                )
                                 Text(
                                     text = unit.name,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = if (isLandscape) 13.5.sp else 15.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (isSelected) colors.operatorKeyText else colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1025,24 +1357,17 @@ fun UnitDropdownPicker(
                             }
 
                             if (isSelected) {
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Selected",
                                     tint = colors.operatorKeyText,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(if (isLandscape) 16.dp else 18.dp)
                                 )
                             }
                         }
-                    },
-                    onClick = {
-                        onSelect(unit)
-                        expanded = false
-                    },
-                    modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) dropdownColors.itemBg else Color.Transparent)
-                )
+                    }
+                }
             }
         }
     }

@@ -1,12 +1,8 @@
 package com.calculator.app.ui.components
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,7 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Science
@@ -35,9 +30,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -47,16 +47,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.calculator.app.ui.CalculatorAction
 import com.calculator.app.ui.theme.CalculatorColors
@@ -89,19 +92,11 @@ private data class KeyFrame(
     val cornerRadius: Dp
 )
 
-private fun lerpKeyFrame(start: KeyFrame, stop: KeyFrame, fraction: Float): KeyFrame = KeyFrame(
-    x = lerp(start.x, stop.x, fraction),
-    y = lerp(start.y, stop.y, fraction),
-    width = lerp(start.width, stop.width, fraction),
-    height = lerp(start.height, stop.height, fraction),
-    cornerRadius = lerp(start.cornerRadius, stop.cornerRadius, fraction)
-)
-
 @Composable
 private fun MorphingKeyButton(
     stdFrame: KeyFrame,
     sciFrame: KeyFrame,
-    progress: Float,
+    progressState: State<Float>,
     backgroundColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
@@ -113,19 +108,79 @@ private fun MorphingKeyButton(
     sciIconDp: Float = 0f,
     fontWeight: FontWeight = FontWeight.SemiBold
 ) {
-    val frame = lerpKeyFrame(stdFrame, sciFrame, progress)
+    val density = LocalDensity.current
+    val baseFontSp = remember(stdFontSp, sciFontSp) { maxOf(stdFontSp, sciFontSp, 1f) }
+    val baseIconDp = remember(stdIconDp, sciIconDp) { maxOf(stdIconDp, sciIconDp, 1f) }
+
+    val stdXPx = with(density) { stdFrame.x.toPx() }
+    val stdYPx = with(density) { stdFrame.y.toPx() }
+    val stdWPx = with(density) { stdFrame.width.toPx() }
+    val stdHPx = with(density) { stdFrame.height.toPx() }
+    val stdRPx = with(density) { stdFrame.cornerRadius.toPx() }
+
+    val sciXPx = with(density) { sciFrame.x.toPx() }
+    val sciYPx = with(density) { sciFrame.y.toPx() }
+    val sciWPx = with(density) { sciFrame.width.toPx() }
+    val sciHPx = with(density) { sciFrame.height.toPx() }
+    val sciRPx = with(density) { sciFrame.cornerRadius.toPx() }
+
+    val morphShape = remember(stdRPx, sciRPx, progressState) {
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val p = progressState.value.coerceIn(0f, 1f)
+                val maxR = minOf(size.width, size.height) * 0.5f
+                val r = lerpFloat(stdRPx, sciRPx, p).coerceIn(0f, maxR)
+                return Outline.Rounded(
+                    RoundRect(
+                        left = 0f,
+                        top = 0f,
+                        right = size.width,
+                        bottom = size.height,
+                        cornerRadius = CornerRadius(r, r)
+                    )
+                )
+            }
+        }
+    }
+
+    val contentScaleProvider = remember(icon, stdFontSp, sciFontSp, stdIconDp, sciIconDp, baseFontSp, baseIconDp, progressState) {
+        {
+            val p = progressState.value.coerceIn(0f, 1f)
+            if (icon != null) {
+                lerpFloat(stdIconDp, sciIconDp, p) / baseIconDp
+            } else {
+                lerpFloat(stdFontSp, sciFontSp, p) / baseFontSp
+            }
+        }
+    }
+
     CalculatorButton(
         modifier = Modifier
-            .offset(x = frame.x, y = frame.y)
-            .size(width = frame.width, height = frame.height),
+            .offset {
+                val p = progressState.value.coerceIn(0f, 1f)
+                IntOffset(
+                    x = lerpFloat(stdXPx, sciXPx, p).roundToInt(),
+                    y = lerpFloat(stdYPx, sciYPx, p).roundToInt()
+                )
+            }
+            .layout { measurable, _ ->
+                val p = progressState.value.coerceIn(0f, 1f)
+                val w = lerpFloat(stdWPx, sciWPx, p).roundToInt().coerceAtLeast(1)
+                val h = lerpFloat(stdHPx, sciHPx, p).roundToInt().coerceAtLeast(1)
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) {
+                    placeable.place(0, 0)
+                }
+            },
         text = text,
         icon = icon,
-        iconSize = if (icon != null) lerpFloat(stdIconDp, sciIconDp, progress).dp else 24.dp,
+        iconSize = if (icon != null) baseIconDp.dp else 24.dp,
         backgroundColor = backgroundColor,
         contentColor = contentColor,
-        fontSize = if (text != null) lerpFloat(stdFontSp, sciFontSp, progress).sp else 24.sp,
+        fontSize = if (text != null) baseFontSp.sp else 24.sp,
         fontWeight = fontWeight,
-        shapeCornerRadius = frame.cornerRadius,
+        shape = morphShape,
+        contentScaleProvider = contentScaleProvider,
         onClick = onClick
     )
 }
@@ -133,7 +188,8 @@ private fun MorphingKeyButton(
 @Composable
 private fun ZoomingKeyButton(
     frame: KeyFrame,
-    appearProgress: Float,
+    appearProgressState: State<Float>,
+    enabled: Boolean,
     backgroundColor: Color,
     contentColor: Color,
     onClick: () -> Unit,
@@ -143,13 +199,13 @@ private fun ZoomingKeyButton(
     iconSizeDp: Float = 20f,
     fontWeight: FontWeight = FontWeight.SemiBold
 ) {
-    val clamped = appearProgress.coerceIn(0f, 1f)
-    val zoomScale = lerpFloat(0.72f, 1f, clamped)
     CalculatorButton(
         modifier = Modifier
             .offset(x = frame.x, y = frame.y)
             .size(width = frame.width, height = frame.height)
             .graphicsLayer {
+                val clamped = appearProgressState.value.coerceIn(0f, 1f)
+                val zoomScale = lerpFloat(0.76f, 1f, clamped)
                 scaleX = zoomScale
                 scaleY = zoomScale
                 alpha = clamped
@@ -162,6 +218,7 @@ private fun ZoomingKeyButton(
         fontSize = fontSizeSp.sp,
         fontWeight = fontWeight,
         shapeCornerRadius = frame.cornerRadius,
+        enabled = enabled,
         onClick = onClick
     )
 }
@@ -169,7 +226,8 @@ private fun ZoomingKeyButton(
 @Composable
 private fun TrigonometryDropdownButton(
     frame: KeyFrame,
-    appearProgress: Float,
+    appearProgressState: State<Float>,
+    enabled: Boolean,
     isInvMode: Boolean,
     isHypMode: Boolean,
     compactLabel: Boolean,
@@ -178,16 +236,14 @@ private fun TrigonometryDropdownButton(
     onAction: (CalculatorAction) -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(false) }
-    val clamped = appearProgress.coerceIn(0f, 1f)
-    val zoomScale = lerpFloat(0.72f, 1f, clamped)
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "trigChevronRotation"
     )
 
-    LaunchedEffect(appearProgress < 0.5f) {
-        if (appearProgress < 0.5f && isExpanded) {
+    LaunchedEffect(enabled) {
+        if (!enabled && isExpanded) {
             isExpanded = false
         }
     }
@@ -201,6 +257,8 @@ private fun TrigonometryDropdownButton(
             .offset(x = frame.x, y = frame.y)
             .size(width = frame.width, height = frame.height)
             .graphicsLayer {
+                val clamped = appearProgressState.value.coerceIn(0f, 1f)
+                val zoomScale = lerpFloat(0.76f, 1f, clamped)
                 scaleX = zoomScale
                 scaleY = zoomScale
                 alpha = clamped
@@ -210,10 +268,16 @@ private fun TrigonometryDropdownButton(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(frame.cornerRadius))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(bounded = true)
-                ) { isExpanded = !isExpanded },
+                .then(
+                    if (enabled) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = true)
+                        ) { isExpanded = !isExpanded }
+                    } else {
+                        Modifier
+                    }
+                ),
             color = bgColor,
             shape = RoundedCornerShape(frame.cornerRadius),
             border = if (isAccent) BorderStroke(1.dp, colors.operatorKeyText.copy(alpha = 0.55f)) else null
@@ -266,26 +330,27 @@ private fun TrigonometryDropdownButton(
                     tint = fgColor,
                     modifier = Modifier
                         .size(if (compactLabel) 16.dp else 18.dp)
-                        .graphicsLayer { rotationZ = chevronRotation }
+                        .graphicsLayer { rotationZ = chevronRotationState.value }
                 )
             }
         }
 
-        val dropdownColors = colors.dropdownColors()
-        val menuShapeCorner = if (useCapsuleStyle) 22.dp else 16.dp
-        val menuBtnCorner = if (useCapsuleStyle) 21.dp else 10.dp
+        if (enabled || isExpanded) {
+            val dropdownColors = colors.dropdownColors()
+            val menuShapeCorner = if (useCapsuleStyle) 22.dp else 16.dp
+            val menuBtnCorner = if (useCapsuleStyle) 21.dp else 10.dp
 
-        DropdownMenu(
-            expanded = isExpanded,
-            onDismissRequest = { isExpanded = false },
-            offset = DpOffset(0.dp, 8.dp),
-            shape = RoundedCornerShape(menuShapeCorner),
-            containerColor = dropdownColors.containerBg,
-            tonalElevation = 0.dp,
-            shadowElevation = 16.dp,
-            border = BorderStroke(1.dp, dropdownColors.borderColor),
-            modifier = Modifier.width(272.dp)
-        ) {
+            DropdownMenu(
+                expanded = isExpanded,
+                onDismissRequest = { isExpanded = false },
+                offset = DpOffset(0.dp, 8.dp),
+                shape = RoundedCornerShape(menuShapeCorner),
+                containerColor = dropdownColors.containerBg,
+                tonalElevation = 0.dp,
+                shadowElevation = 16.dp,
+                border = BorderStroke(1.dp, dropdownColors.borderColor),
+                modifier = Modifier.width(272.dp)
+            ) {
             // 2 rows x 4 columns:
             // Row 1: [2nd], [sin], [cos], [tan]
             // Row 2: [hyp], [csc], [sec], [cot]
@@ -360,6 +425,7 @@ private fun TrigonometryDropdownButton(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -379,9 +445,14 @@ fun KeypadSection(
     val configuration = LocalConfiguration.current
     val screenHeightDp = configuration.screenHeightDp
     val useCapsuleStyle = rememberAreAppIconsRound()
+    val ops = remember { listOf("÷", "×", "−", "+") }
+    val row789 = remember { listOf("7", "8", "9") }
+    val row456 = remember { listOf("4", "5", "6") }
+    val row123 = remember { listOf("1", "2", "3") }
 
     // Single synchronized morph clock: 0f = Standard layout (4x5), 1f = Scientific layout
-    val morphProgress by animateFloatAsState(
+    // Kept as a State<Float> so morph frames drive layout/graphicsLayer directly with 0 recompositions.
+    val morphProgressState = animateFloatAsState(
         targetValue = if (isScientificMode) 1f else 0f,
         animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
         label = "keypadLayoutMorph"
@@ -432,173 +503,185 @@ fun KeypadSection(
                 )
             }
 
-            // 1. Scientific-only keys in Columns 0..2
-            if (morphProgress > 0.005f) {
-                val sciScale = lerpFloat(0.72f, 1f, morphProgress)
-                val angleFrame = sciCell(0, 0, spanCols = 2)
-                AngleModeToggleSwitch(
-                    isDegreeMode = isDegreeMode,
-                    onToggle = { onAction(CalculatorAction.ToggleAngleMode) },
-                    colors = colors,
-                    useCapsuleStyle = useCapsuleStyle,
-                    modifier = Modifier
-                        .offset(x = angleFrame.x, y = angleFrame.y)
-                        .size(width = angleFrame.width, height = angleFrame.height)
-                        .graphicsLayer {
-                            scaleX = sciScale
-                            scaleY = sciScale
-                            alpha = morphProgress
-                        }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(0, 2),
-                    appearProgress = morphProgress,
-                    text = "2nd",
-                    backgroundColor = if (isInvMode) colors.operatorKeyBg else colors.functionKeyBg,
-                    contentColor = if (isInvMode) colors.operatorKeyText else colors.functionKeyText,
-                    fontSizeSp = 14f,
-                    fontWeight = FontWeight.Bold,
-                    onClick = { onAction(CalculatorAction.ToggleInvMode) }
-                )
+            // 1. Scientific-only keys in Columns 0..2 (always composed below Standard keys for 0-stutter first morph)
+            val angleFrame = sciCell(0, 0, spanCols = 2)
+            AngleModeToggleSwitch(
+                isDegreeMode = isDegreeMode,
+                onToggle = { onAction(CalculatorAction.ToggleAngleMode) },
+                colors = colors,
+                useCapsuleStyle = useCapsuleStyle,
+                enabled = isScientificMode,
+                modifier = Modifier
+                    .offset(x = angleFrame.x, y = angleFrame.y)
+                    .size(width = angleFrame.width, height = angleFrame.height)
+                    .graphicsLayer {
+                        val p = morphProgressState.value.coerceIn(0f, 1f)
+                        val sciScale = lerpFloat(0.76f, 1f, p)
+                        scaleX = sciScale
+                        scaleY = sciScale
+                        alpha = p
+                    }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(0, 2),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = "2nd",
+                backgroundColor = if (isInvMode) colors.operatorKeyBg else colors.functionKeyBg,
+                contentColor = if (isInvMode) colors.operatorKeyText else colors.functionKeyText,
+                fontSizeSp = 14f,
+                fontWeight = FontWeight.Bold,
+                onClick = { onAction(CalculatorAction.ToggleInvMode) }
+            )
 
-                TrigonometryDropdownButton(
-                    frame = sciCell(1, 0, spanCols = 2),
-                    appearProgress = morphProgress,
-                    isInvMode = isInvMode,
-                    isHypMode = isHypMode,
-                    compactLabel = true,
-                    useCapsuleStyle = useCapsuleStyle,
-                    colors = colors,
-                    onAction = onAction
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(1, 2),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "2ˣ" else "10ˣ",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 14.5f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "2^(" else "10^(")) }
-                )
+            TrigonometryDropdownButton(
+                frame = sciCell(1, 0, spanCols = 2),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                isInvMode = isInvMode,
+                isHypMode = isHypMode,
+                compactLabel = true,
+                useCapsuleStyle = useCapsuleStyle,
+                colors = colors,
+                onAction = onAction
+            )
+            ZoomingKeyButton(
+                frame = sciCell(1, 2),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "2ˣ" else "10ˣ",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 14.5f,
+                fontWeight = FontWeight.Medium,
+                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "2^(" else "10^(")) }
+            )
 
-                ZoomingKeyButton(
-                    frame = sciCell(2, 0),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "eˣ" else "ln",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 15f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(2, 1),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "logₓy" else "log",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = if (isInvMode) 13f else 15f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { if (isInvMode) onAction(CalculatorAction.LogBaseY) else onAction(CalculatorAction.ScientificFunction("log(")) }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(2, 2),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "ˣ√y" else "xʸ",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = if (isInvMode) 14.5f else 16f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { if (isInvMode) onAction(CalculatorAction.YthRoot) else onAction(CalculatorAction.Operator("^")) }
-                )
+            ZoomingKeyButton(
+                frame = sciCell(2, 0),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "eˣ" else "ln",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 15f,
+                fontWeight = FontWeight.Medium,
+                onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(2, 1),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "logₓy" else "log",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = if (isInvMode) 13f else 15f,
+                fontWeight = FontWeight.Medium,
+                onClick = { if (isInvMode) onAction(CalculatorAction.LogBaseY) else onAction(CalculatorAction.ScientificFunction("log(")) }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(2, 2),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "ˣ√y" else "xʸ",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = if (isInvMode) 14.5f else 16f,
+                fontWeight = FontWeight.Medium,
+                onClick = { if (isInvMode) onAction(CalculatorAction.YthRoot) else onAction(CalculatorAction.Operator("^")) }
+            )
 
-                ZoomingKeyButton(
-                    frame = sciCell(3, 0),
-                    appearProgress = morphProgress,
-                    text = "e",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 17f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { onAction(CalculatorAction.ConstantE) }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(3, 1),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "³√" else "√",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 17f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(3, 2),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "x³" else "x²",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 15.5f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }
-                )
+            ZoomingKeyButton(
+                frame = sciCell(3, 0),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = "e",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 17f,
+                fontWeight = FontWeight.Medium,
+                onClick = { onAction(CalculatorAction.ConstantE) }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(3, 1),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "³√" else "√",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 17f,
+                fontWeight = FontWeight.Medium,
+                onClick = { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(3, 2),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "x³" else "x²",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 15.5f,
+                fontWeight = FontWeight.Medium,
+                onClick = { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }
+            )
 
-                ZoomingKeyButton(
-                    frame = sciCell(4, 0),
-                    appearProgress = morphProgress,
-                    text = "π",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 17f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { onAction(CalculatorAction.ConstantPi) }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(4, 1),
-                    appearProgress = morphProgress,
-                    text = if (isInvMode) "|x|" else "!",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = if (isInvMode) 15f else 18f,
-                    fontWeight = FontWeight.Medium,
-                    onClick = { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }
-                )
-                ZoomingKeyButton(
-                    frame = sciCell(4, 2),
-                    appearProgress = morphProgress,
-                    text = "Ans",
-                    backgroundColor = colors.functionKeyBg,
-                    contentColor = colors.functionKeyText,
-                    fontSizeSp = 15f,
-                    fontWeight = FontWeight.SemiBold,
-                    onClick = { onAction(CalculatorAction.Answer) }
-                )
-            }
+            ZoomingKeyButton(
+                frame = sciCell(4, 0),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = "π",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 17f,
+                fontWeight = FontWeight.Medium,
+                onClick = { onAction(CalculatorAction.ConstantPi) }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(4, 1),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = if (isInvMode) "|x|" else "!",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = if (isInvMode) 15f else 18f,
+                fontWeight = FontWeight.Medium,
+                onClick = { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }
+            )
+            ZoomingKeyButton(
+                frame = sciCell(4, 2),
+                appearProgressState = morphProgressState,
+                enabled = isScientificMode,
+                text = "Ans",
+                backgroundColor = colors.functionKeyBg,
+                contentColor = colors.functionKeyText,
+                fontSizeSp = 15f,
+                fontWeight = FontWeight.SemiBold,
+                onClick = { onAction(CalculatorAction.Answer) }
+            )
 
             // 2. Shared 4x5 Standard buttons glide from Cols 0..3 into Cols 3..6
-            MorphingKeyButton(stdCell(0, 0), sciCell(0, 3), morphProgress, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 21f, sciFontSp = 21f, fontWeight = FontWeight.Bold)
-            MorphingKeyButton(stdCell(0, 1), sciCell(0, 4), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 20f, sciFontSp = 22f, fontWeight = FontWeight.Medium)
-            MorphingKeyButton(stdCell(0, 2), sciCell(0, 5), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 20f, sciFontSp = 22f, fontWeight = FontWeight.Medium)
+            MorphingKeyButton(stdCell(0, 0), sciCell(0, 3), morphProgressState, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 21f, sciFontSp = 21f, fontWeight = FontWeight.Bold)
+            MorphingKeyButton(stdCell(0, 1), sciCell(0, 4), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 20f, sciFontSp = 22f, fontWeight = FontWeight.Medium)
+            MorphingKeyButton(stdCell(0, 2), sciCell(0, 5), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 20f, sciFontSp = 22f, fontWeight = FontWeight.Medium)
 
-            listOf("÷", "×", "−", "+").forEachIndexed { r, op ->
-                MorphingKeyButton(stdCell(r, 3), sciCell(r, 6), morphProgress, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 24f, sciFontSp = 25f, fontWeight = FontWeight.Medium)
-            }
-
-            listOf("7", "8", "9").forEachIndexed { idx, d ->
-                MorphingKeyButton(stdCell(1, idx), sciCell(1, 3 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
-            }
-            listOf("4", "5", "6").forEachIndexed { idx, d ->
-                MorphingKeyButton(stdCell(2, idx), sciCell(2, 3 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
-            }
-            listOf("1", "2", "3").forEachIndexed { idx, d ->
-                MorphingKeyButton(stdCell(3, idx), sciCell(3, 3 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            ops.forEachIndexed { r, op ->
+                MorphingKeyButton(stdCell(r, 3), sciCell(r, 6), morphProgressState, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 24f, sciFontSp = 25f, fontWeight = FontWeight.Medium)
             }
 
-            MorphingKeyButton(stdCell(4, 0), sciCell(4, 3), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 22f, sciFontSp = 24f)
-            MorphingKeyButton(stdCell(4, 1), sciCell(4, 4), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 24f, sciFontSp = 26f, fontWeight = FontWeight.Bold)
-            MorphingKeyButton(stdCell(4, 2), sciCell(4, 5), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 21f, sciFontSp = 22f, fontWeight = FontWeight.SemiBold)
-            MorphingKeyButton(stdCell(4, 3), sciCell(4, 6), morphProgress, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 25f, sciFontSp = 26f, fontWeight = FontWeight.Bold)
+            row789.forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(1, idx), sciCell(1, 3 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            }
+            row456.forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(2, idx), sciCell(2, 3 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            }
+            row123.forEachIndexed { idx, d ->
+                MorphingKeyButton(stdCell(3, idx), sciCell(3, 3 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 22f, sciFontSp = 24f)
+            }
+
+            MorphingKeyButton(stdCell(4, 0), sciCell(4, 3), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 22f, sciFontSp = 24f)
+            MorphingKeyButton(stdCell(4, 1), sciCell(4, 4), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 24f, sciFontSp = 26f, fontWeight = FontWeight.Bold)
+            MorphingKeyButton(stdCell(4, 2), sciCell(4, 5), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 21f, sciFontSp = 22f, fontWeight = FontWeight.SemiBold)
+            MorphingKeyButton(stdCell(4, 3), sciCell(4, 6), morphProgressState, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 25f, sciFontSp = 26f, fontWeight = FontWeight.Bold)
         }
     } else {
         // ==========================================
@@ -628,46 +711,60 @@ fun KeypadSection(
             else -> 420.dp
         }
 
-        val keypadHeight = lerp(stdKeypadHeight, sciKeypadHeight, morphProgress)
+        val density = LocalDensity.current
+        val stdKeypadHeightPx = with(density) { stdKeypadHeight.toPx() }
+        val sciKeypadHeightPx = with(density) { sciKeypadHeight.toPx() }
         val sciMainButtonHeight = (sciKeypadHeight - 4.dp - sciUtilityHeight * 2 - sciRowSpacing * 6) / 5
         val stdButtonHeight = (stdKeypadHeight - 4.dp - stdRowSpacing * 4) / 5
 
-        BoxWithConstraints(
+        // Outer box animates height on the layout pass only while BoxWithConstraints receives a fixed
+        // height (sciKeypadHeight), preventing SubcomposeLayout re-subcomposition on morph frames.
+        Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(keypadHeight)
-                .padding(horizontal = 10.dp, vertical = 2.dp)
+                .layout { measurable, constraints ->
+                    val p = morphProgressState.value.coerceIn(0f, 1f)
+                    val h = lerpFloat(stdKeypadHeightPx, sciKeypadHeightPx, p).roundToInt().coerceAtLeast(1)
+                    val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(placeable.width, h) {
+                        placeable.place(0, 0)
+                    }
+                }
                 .clipToBounds()
         ) {
-            val totalWidth = maxWidth
-            val sciColWidth = (totalWidth - sciColSpacing * 4) / 5
-            val stdColWidth = (totalWidth - stdColSpacing * 3) / 4
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                    .height(sciKeypadHeight)
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
+            ) {
+                val totalWidth = maxWidth
+                val sciColWidth = (totalWidth - sciColSpacing * 4) / 5
+                val stdColWidth = (totalWidth - stdColSpacing * 3) / 4
 
-            fun stdCell(row: Int, col: Int): KeyFrame = KeyFrame(
-                x = (stdColWidth + stdColSpacing) * col,
-                y = (stdButtonHeight + stdRowSpacing) * row,
-                width = stdColWidth,
-                height = stdButtonHeight,
-                cornerRadius = if (useCapsuleStyle) minOf(stdColWidth, stdButtonHeight) / 2 else 16.dp
-            )
+                fun stdCell(row: Int, col: Int): KeyFrame = KeyFrame(
+                    x = (stdColWidth + stdColSpacing) * col,
+                    y = (stdButtonHeight + stdRowSpacing) * row,
+                    width = stdColWidth,
+                    height = stdButtonHeight,
+                    cornerRadius = if (useCapsuleStyle) minOf(stdColWidth, stdButtonHeight) / 2 else 16.dp
+                )
 
-            fun sciCell(row: Int, col: Int, spanCols: Int = 1): KeyFrame {
-                val x = (sciColWidth + sciColSpacing) * col
-                val w = sciColWidth * spanCols + sciColSpacing * (spanCols - 1)
-                val y = if (row < 2) {
-                    (sciUtilityHeight + sciRowSpacing) * row
-                } else {
-                    (sciUtilityHeight + sciRowSpacing) * 2 + (sciMainButtonHeight + sciRowSpacing) * (row - 2)
+                fun sciCell(row: Int, col: Int, spanCols: Int = 1): KeyFrame {
+                    val x = (sciColWidth + sciColSpacing) * col
+                    val w = sciColWidth * spanCols + sciColSpacing * (spanCols - 1)
+                    val y = if (row < 2) {
+                        (sciUtilityHeight + sciRowSpacing) * row
+                    } else {
+                        (sciUtilityHeight + sciRowSpacing) * 2 + (sciMainButtonHeight + sciRowSpacing) * (row - 2)
+                    }
+                    val h = if (row < 2) sciUtilityHeight else sciMainButtonHeight
+                    val r = if (useCapsuleStyle) minOf(w, h) / 2 else if (row < 2) 10.dp else 11.dp
+                    return KeyFrame(x, y, w, h, r)
                 }
-                val h = if (row < 2) sciUtilityHeight else sciMainButtonHeight
-                val r = if (useCapsuleStyle) minOf(w, h) / 2 else if (row < 2) 10.dp else 11.dp
-                return KeyFrame(x, y, w, h, r)
-            }
 
-            // 1. Scientific-only keys (Rows 0..1 + Col 0 of Rows 2..6)
-            if (morphProgress > 0.005f) {
-                val sciScale = lerpFloat(0.72f, 1f, morphProgress)
-
+                // 1. Scientific-only keys (always composed below Standard keys for 0-stutter first morph)
                 // Row 0: [DEG | RAD (span 2)], [2nd], [ln / eˣ], [log / logᵧx]
                 val angleFrame = sciCell(0, 0, spanCols = 2)
                 AngleModeToggleSwitch(
@@ -675,18 +772,22 @@ fun KeypadSection(
                     onToggle = { onAction(CalculatorAction.ToggleAngleMode) },
                     colors = colors,
                     useCapsuleStyle = useCapsuleStyle,
+                    enabled = isScientificMode,
                     modifier = Modifier
                         .offset(x = angleFrame.x, y = angleFrame.y)
                         .size(width = angleFrame.width, height = angleFrame.height)
                         .graphicsLayer {
+                            val p = morphProgressState.value.coerceIn(0f, 1f)
+                            val sciScale = lerpFloat(0.76f, 1f, p)
                             scaleX = sciScale
                             scaleY = sciScale
-                            alpha = morphProgress
+                            alpha = p
                         }
                 )
                 ZoomingKeyButton(
                     frame = sciCell(0, 2),
-                    appearProgress = morphProgress,
+                    appearProgressState = morphProgressState,
+                    enabled = isScientificMode,
                     text = "2nd",
                     backgroundColor = if (isInvMode) colors.operatorKeyBg else colors.functionKeyBg,
                     contentColor = if (isInvMode) colors.operatorKeyText else colors.functionKeyText,
@@ -696,7 +797,8 @@ fun KeypadSection(
                 )
                 ZoomingKeyButton(
                     frame = sciCell(0, 3),
-                    appearProgress = morphProgress,
+                    appearProgressState = morphProgressState,
+                    enabled = isScientificMode,
                     text = if (isInvMode) "eˣ" else "ln",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
@@ -705,7 +807,8 @@ fun KeypadSection(
                 )
                 ZoomingKeyButton(
                     frame = sciCell(0, 4),
-                    appearProgress = morphProgress,
+                    appearProgressState = morphProgressState,
+                    enabled = isScientificMode,
                     text = if (isInvMode) "logₓy" else "log",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
@@ -716,7 +819,8 @@ fun KeypadSection(
                 // Row 1: [Trigonometry ▾ (span 3)], [10ˣ / 2ˣ], [xʸ / ˣ√y]
                 TrigonometryDropdownButton(
                     frame = sciCell(1, 0, spanCols = 3),
-                    appearProgress = morphProgress,
+                    appearProgressState = morphProgressState,
+                    enabled = isScientificMode,
                     isInvMode = isInvMode,
                     isHypMode = isHypMode,
                     compactLabel = false,
@@ -726,7 +830,8 @@ fun KeypadSection(
                 )
                 ZoomingKeyButton(
                     frame = sciCell(1, 3),
-                    appearProgress = morphProgress,
+                    appearProgressState = morphProgressState,
+                    enabled = isScientificMode,
                     text = if (isInvMode) "2ˣ" else "10ˣ",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
@@ -735,7 +840,8 @@ fun KeypadSection(
                 )
                 ZoomingKeyButton(
                     frame = sciCell(1, 4),
-                    appearProgress = morphProgress,
+                    appearProgressState = morphProgressState,
+                    enabled = isScientificMode,
                     text = if (isInvMode) "ˣ√y" else "xʸ",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
@@ -744,36 +850,36 @@ fun KeypadSection(
                 )
 
                 // Col 0 of Rows 2..6: e, √/³√, x²/x³, π, !/|x|
-                ZoomingKeyButton(sciCell(2, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantE) }, text = "e", fontSizeSp = 22f)
-                ZoomingKeyButton(sciCell(3, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }, text = if (isInvMode) "³√" else "√", fontSizeSp = 21f)
-                ZoomingKeyButton(sciCell(4, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }, text = if (isInvMode) "x³" else "x²", fontSizeSp = 19f)
-                ZoomingKeyButton(sciCell(5, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantPi) }, text = "π", fontSizeSp = 22f)
-                ZoomingKeyButton(sciCell(6, 0), morphProgress, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }, text = if (isInvMode) "|x|" else "!", fontSizeSp = if (isInvMode) 16f else 23f)
-            }
+                ZoomingKeyButton(sciCell(2, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantE) }, text = "e", fontSizeSp = 22f)
+                ZoomingKeyButton(sciCell(3, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }, text = if (isInvMode) "³√" else "√", fontSizeSp = 21f)
+                ZoomingKeyButton(sciCell(4, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }, text = if (isInvMode) "x³" else "x²", fontSizeSp = 19f)
+                ZoomingKeyButton(sciCell(5, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantPi) }, text = "π", fontSizeSp = 22f)
+                ZoomingKeyButton(sciCell(6, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }, text = if (isInvMode) "|x|" else "!", fontSizeSp = if (isInvMode) 16f else 23f)
 
-            // 2. Shared 4x5 Standard buttons smoothly resize & glide into Scientific Cols 1..4, Rows 2..6
-            MorphingKeyButton(stdCell(0, 0), sciCell(2, 1), morphProgress, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 28f, sciFontSp = 25f, fontWeight = FontWeight.Bold)
-            MorphingKeyButton(stdCell(0, 1), sciCell(2, 2), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 30f, sciFontSp = 26f)
-            MorphingKeyButton(stdCell(0, 2), sciCell(2, 3), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 30f, sciFontSp = 26f)
+                // 2. Shared 4x5 Standard buttons smoothly resize & glide into Scientific Cols 1..4, Rows 2..6
+                MorphingKeyButton(stdCell(0, 0), sciCell(2, 1), morphProgressState, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 28f, sciFontSp = 25f, fontWeight = FontWeight.Bold)
+                MorphingKeyButton(stdCell(0, 1), sciCell(2, 2), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 30f, sciFontSp = 26f)
+                MorphingKeyButton(stdCell(0, 2), sciCell(2, 3), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 30f, sciFontSp = 26f)
 
-            listOf("÷", "×", "−", "+").forEachIndexed { r, op ->
-                MorphingKeyButton(stdCell(r, 3), sciCell(r + 2, 4), morphProgress, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 34f, sciFontSp = 30f, fontWeight = FontWeight.Medium)
-            }
+                ops.forEachIndexed { r, op ->
+                    MorphingKeyButton(stdCell(r, 3), sciCell(r + 2, 4), morphProgressState, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 34f, sciFontSp = 30f, fontWeight = FontWeight.Medium)
+                }
 
-            listOf("7", "8", "9").forEachIndexed { idx, d ->
-                MorphingKeyButton(stdCell(1, idx), sciCell(3, 1 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
-            }
-            listOf("4", "5", "6").forEachIndexed { idx, d ->
-                MorphingKeyButton(stdCell(2, idx), sciCell(4, 1 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
-            }
-            listOf("1", "2", "3").forEachIndexed { idx, d ->
-                MorphingKeyButton(stdCell(3, idx), sciCell(5, 1 + idx), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
-            }
+                row789.forEachIndexed { idx, d ->
+                    MorphingKeyButton(stdCell(1, idx), sciCell(3, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+                }
+                row456.forEachIndexed { idx, d ->
+                    MorphingKeyButton(stdCell(2, idx), sciCell(4, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+                }
+                row123.forEachIndexed { idx, d ->
+                    MorphingKeyButton(stdCell(3, idx), sciCell(5, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+                }
 
-            MorphingKeyButton(stdCell(4, 0), sciCell(6, 1), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 32f, sciFontSp = 29.5f)
-            MorphingKeyButton(stdCell(4, 1), sciCell(6, 2), morphProgress, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 34f, sciFontSp = 32f, fontWeight = FontWeight.Bold)
-            MorphingKeyButton(stdCell(4, 2), sciCell(6, 3), morphProgress, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 30f, sciFontSp = 26f)
-            MorphingKeyButton(stdCell(4, 3), sciCell(6, 4), morphProgress, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 35f, sciFontSp = 33f, fontWeight = FontWeight.Bold)
+                MorphingKeyButton(stdCell(4, 0), sciCell(6, 1), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 32f, sciFontSp = 29.5f)
+                MorphingKeyButton(stdCell(4, 1), sciCell(6, 2), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 34f, sciFontSp = 32f, fontWeight = FontWeight.Bold)
+                MorphingKeyButton(stdCell(4, 2), sciCell(6, 3), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 30f, sciFontSp = 26f)
+                MorphingKeyButton(stdCell(4, 3), sciCell(6, 4), morphProgressState, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 35f, sciFontSp = 33f, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -797,9 +903,9 @@ fun ScienceModeToggleButton(
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1f,
-        animationSpec = tween(durationMillis = 80),
+        animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing),
         label = "sciTogglePressScale"
     )
 
@@ -815,8 +921,7 @@ fun ScienceModeToggleButton(
         }
     }
 
-    val p = swapProgress.value.coerceIn(0f, 1f)
-    val showTargetFace = p >= 0.5f
+    val showTargetFace by remember { derivedStateOf { swapProgress.value >= 0.5f } }
 
     val fromBg = if (isScientificMode) colors.functionKeyBg else colors.operatorKeyBg
     val toBg = if (isScientificMode) colors.operatorKeyBg else colors.functionKeyBg
@@ -831,24 +936,33 @@ fun ScienceModeToggleButton(
         if (isScientificMode) colors.operatorKeyText else colors.textPrimary
     }
 
-    val activeBg = if (!showBackground) Color.Transparent else if (modeSwitchCount > 0) lerp(fromBg, toBg, p) else toBg
-    val activeTint = if (modeSwitchCount > 0) lerp(fromTint, toTint, p) else toTint
-
+    val activeTint = if (showTargetFace) toTint else fromTint
     val targetIcon = if (isScientificMode) Icons.Default.Calculate else Icons.Default.Science
     val fromIcon = if (isScientificMode) Icons.Default.Science else Icons.Default.Calculate
     val displayIcon = if (showTargetFace) targetIcon else fromIcon
-
-    val flipRotationY = if (modeSwitchCount > 0) {
-        if (!showTargetFace) (p / 0.5f) * 90f else -((1f - p) / 0.5f) * 90f
-    } else 0f
-
-    val clipShape = if (showBackground) RoundedCornerShape(shapeCornerRadius) else CircleShape
+    val clipShape = remember(showBackground, shapeCornerRadius) {
+        if (showBackground) RoundedCornerShape(shapeCornerRadius) else CircleShape
+    }
 
     Box(
         modifier = modifier
-            .scale(pressScale)
-            .clip(clipShape)
-            .then(if (showBackground) Modifier.background(activeBg) else Modifier)
+            .graphicsLayer {
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
+                clip = true
+                shape = clipShape
+            }
+            .then(
+                if (showBackground) {
+                    Modifier.drawBehind {
+                        val p = swapProgress.value.coerceIn(0f, 1f)
+                        drawRect(if (modeSwitchCount > 0) lerp(fromBg, toBg, p) else toBg)
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true)
@@ -865,7 +979,11 @@ fun ScienceModeToggleButton(
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {
-                    rotationY = flipRotationY
+                    val p = swapProgress.value.coerceIn(0f, 1f)
+                    val passedHalf = p >= 0.5f
+                    rotationY = if (modeSwitchCount > 0) {
+                        if (!passedHalf) (p / 0.5f) * 90f else -((1f - p) / 0.5f) * 90f
+                    } else 0f
                     cameraDistance = 12f * density
                 }
         )
@@ -883,7 +1001,8 @@ fun AngleModeToggleSwitch(
     onToggle: () -> Unit,
     colors: CalculatorColors,
     modifier: Modifier = Modifier,
-    useCapsuleStyle: Boolean = false
+    useCapsuleStyle: Boolean = false,
+    enabled: Boolean = true
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -907,7 +1026,7 @@ fun AngleModeToggleSwitch(
         }
     }
 
-    val thumbScale by animateFloatAsState(
+    val thumbScaleState = animateFloatAsState(
         targetValue = if (isDragging) 1.05f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -916,72 +1035,77 @@ fun AngleModeToggleSwitch(
         label = "angleThumbScale"
     )
 
-    val clampedPos = pillPosition.value.coerceIn(0f, 1f)
     val outerCorner = if (useCapsuleStyle) 50.dp else 10.dp
     val thumbCorner = if (useCapsuleStyle) 50.dp else 8.dp
 
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(outerCorner))
-            .pointerInput(Unit) {
-                var dragPos = 0f
-                var lastHapticIndex = -1
-                val velocityTracker = VelocityTracker()
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(Unit) {
+                        var dragPos = 0f
+                        var lastHapticIndex = -1
+                        val velocityTracker = VelocityTracker()
 
-                fun finishDrag(targetIndex: Int) {
-                    isDragging = false
-                    val wantDegree = (targetIndex == 0)
-                    if (wantDegree != currentIsDegree) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnToggle()
-                    }
-                    coroutineScope.launch {
-                        pillPosition.animateTo(
-                            targetValue = targetIndex.toFloat(),
-                            animationSpec = spring(
-                                dampingRatio = 0.82f,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
+                        fun finishDrag(targetIndex: Int) {
+                            isDragging = false
+                            val wantDegree = (targetIndex == 0)
+                            if (wantDegree != currentIsDegree) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                currentOnToggle()
+                            }
+                            coroutineScope.launch {
+                                pillPosition.animateTo(
+                                    targetValue = targetIndex.toFloat(),
+                                    animationSpec = spring(
+                                        dampingRatio = 0.82f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        }
+
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                velocityTracker.resetTracking()
+                                dragPos = pillPosition.value.coerceIn(0f, 1f)
+                                lastHapticIndex = dragPos.roundToInt().coerceIn(0, 1)
+                                isDragging = true
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            },
+                            onDragEnd = {
+                                val vx = velocityTracker.calculateVelocity().x
+                                val targetIndex = when {
+                                    vx > 250f -> 1
+                                    vx < -250f -> 0
+                                    else -> dragPos.roundToInt().coerceIn(0, 1)
+                                }
+                                finishDrag(targetIndex)
+                            },
+                            onDragCancel = {
+                                finishDrag(dragPos.roundToInt().coerceIn(0, 1))
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val slotWidth = (size.width / 2f).coerceAtLeast(1f)
+                                dragPos = (dragPos + dragAmount / slotWidth).coerceIn(0f, 1f)
+                                val nearestIndex = dragPos.roundToInt().coerceIn(0, 1)
+                                if (nearestIndex != lastHapticIndex) {
+                                    lastHapticIndex = nearestIndex
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                coroutineScope.launch {
+                                    pillPosition.snapTo(dragPos)
+                                }
+                            }
                         )
                     }
+                } else {
+                    Modifier
                 }
-
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        velocityTracker.resetTracking()
-                        dragPos = pillPosition.value.coerceIn(0f, 1f)
-                        lastHapticIndex = dragPos.roundToInt().coerceIn(0, 1)
-                        isDragging = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = {
-                        val vx = velocityTracker.calculateVelocity().x
-                        val targetIndex = when {
-                            vx > 250f -> 1
-                            vx < -250f -> 0
-                            else -> dragPos.roundToInt().coerceIn(0, 1)
-                        }
-                        finishDrag(targetIndex)
-                    },
-                    onDragCancel = {
-                        finishDrag(dragPos.roundToInt().coerceIn(0, 1))
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        val slotWidth = (size.width / 2f).coerceAtLeast(1f)
-                        dragPos = (dragPos + dragAmount / slotWidth).coerceIn(0f, 1f)
-                        val nearestIndex = dragPos.roundToInt().coerceIn(0, 1)
-                        if (nearestIndex != lastHapticIndex) {
-                            lastHapticIndex = nearestIndex
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        }
-                        coroutineScope.launch {
-                            pillPosition.snapTo(dragPos)
-                        }
-                    }
-                )
-            },
+            ),
         color = colors.functionKeyBg,
         shape = RoundedCornerShape(outerCorner)
     ) {
@@ -993,17 +1117,22 @@ fun AngleModeToggleSwitch(
             val tabWidth = maxWidth / options.size
             val tabWidthPx = with(density) { tabWidth.toPx() }
 
-            // Continuous sliding pill thumb synced with drag & tap animations
+            // Continuous sliding pill thumb synced with drag & tap animations on layout + GPU layers only
             Box(
                 modifier = Modifier
-                    .offset { IntOffset((clampedPos * tabWidthPx).roundToInt(), 0) }
+                    .offset {
+                        val clamped = pillPosition.value.coerceIn(0f, 1f)
+                        IntOffset((clamped * tabWidthPx).roundToInt(), 0)
+                    }
                     .width(tabWidth)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        scaleX = thumbScale
-                        scaleY = thumbScale
+                        val s = thumbScaleState.value
+                        scaleX = s
+                        scaleY = s
+                        clip = true
+                        shape = RoundedCornerShape(thumbCorner)
                     }
-                    .clip(RoundedCornerShape(thumbCorner))
                     .background(colors.operatorKeyBg)
             )
 
@@ -1012,8 +1141,6 @@ fun AngleModeToggleSwitch(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 options.forEachIndexed { index, label ->
-                    val activeFraction = (1f - abs(clampedPos - index)).coerceIn(0f, 1f)
-                    val textColor = lerp(colors.textSecondary, colors.operatorKeyText, activeFraction)
                     val isSelected = (index == 0 && isDegreeMode) || (index == 1 && !isDegreeMode)
 
                     Box(
@@ -1021,24 +1148,46 @@ fun AngleModeToggleSwitch(
                             .weight(1f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(thumbCorner))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                if (!isDragging && !isSelected) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnToggle()
+                            .then(
+                                if (enabled) {
+                                    Modifier.clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        if (!isDragging && !isSelected) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            currentOnToggle()
+                                        }
+                                    }
+                                } else {
+                                    Modifier
                                 }
-                            },
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
+                        // Crossfading inactive/active labels in graphicsLayer avoids mid-slide font weight relayout & recomposition
                         Text(
                             text = label,
-                            color = textColor,
+                            color = colors.textSecondary,
                             fontSize = 13.5.sp,
-                            fontWeight = if (activeFraction > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.graphicsLayer {
-                                val s = 1f + (0.05f * activeFraction)
+                                val active = (1f - abs(pillPosition.value.coerceIn(0f, 1f) - index)).coerceIn(0f, 1f)
+                                val s = 1f + (0.05f * active)
+                                alpha = 1f - active
+                                scaleX = s
+                                scaleY = s
+                            }
+                        )
+                        Text(
+                            text = label,
+                            color = colors.operatorKeyText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.graphicsLayer {
+                                val active = (1f - abs(pillPosition.value.coerceIn(0f, 1f) - index)).coerceIn(0f, 1f)
+                                val s = 1f + (0.05f * active)
+                                alpha = active
                                 scaleX = s
                                 scaleY = s
                             }

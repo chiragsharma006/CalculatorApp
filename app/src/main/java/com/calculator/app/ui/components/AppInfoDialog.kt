@@ -30,6 +30,8 @@ import com.calculator.app.ui.theme.LocalCalculatorColors
 
 @Composable
 fun AppInfoDialog(
+    versionName: String = "1.5.1",
+    onCheckForUpdates: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val colors = LocalCalculatorColors.current
@@ -56,7 +58,7 @@ fun AppInfoDialog(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Version 1.5.0 • All-in-One Suite",
+                        text = "Version $versionName • All-in-One Suite",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.operatorKeyText
@@ -142,6 +144,8 @@ fun AppInfoDialog(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     FeatureBullet(text = "11 Unit Converters with live currency exchange rates and animated Swap")
+                    FeatureBullet(text = "Searchable History-style unit picker sheet (bottom sheet in portrait, right-pane overlay in landscape)")
+                    FeatureBullet(text = "Custom converter numpad without unwanted soft keyboard popups")
                     FeatureBullet(text = "Financial Calculators: Loan EMI, Investment (SIP), GST & Discount")
                     FeatureBullet(text = "Date & Time differences, add/subtract & Age calculator")
                     FeatureBullet(text = "BMI Calculator & Multi-Base Programmer Converter (HEX, DEC, OCT, BIN)")
@@ -150,13 +154,31 @@ fun AppInfoDialog(
                 // Feature Group 6: Themes & Adaptive UI
                 InfoSectionHeader(
                     icon = Icons.Default.Palette,
-                    title = "Themes & Adaptive Design",
+                    title = "Themes, Animations & Updates",
                     tint = Color(0xFFF59E0B)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     FeatureBullet(text = "Light Mode, AMOLED Pitch Black Dark Mode, and System default")
-                    FeatureBullet(text = "Adaptive capsule or rounded key shapes matching your phone's system app icon style")
-                    FeatureBullet(text = "Cutout/notch-aware landscape split layouts & themed dropdown menus across the app")
+                    FeatureBullet(text = "Adaptive capsule or rounded key shapes matching your phone's app icons & updated launcher icons")
+                    FeatureBullet(text = "Zero-recomposition GPU animations and cutout-aware landscape split layouts")
+                    FeatureBullet(text = "Automatic GitHub Releases update alerts with What's New notes & one-tap APK download")
+                }
+            }
+        },
+        dismissButton = {
+            if (onCheckForUpdates != null) {
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onCheckForUpdates()
+                    }
+                ) {
+                    Text(
+                        text = "Check for Updates",
+                        color = colors.textSecondary,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
                 }
             }
         },

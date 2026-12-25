@@ -1,7 +1,9 @@
 package com.calculator.app.ui.screens
 
 import android.app.Activity
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -57,12 +59,16 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calculator.app.data.repository.AppUpdateInfo
+import com.calculator.app.data.repository.AppUpdateRepository
+import com.calculator.app.data.repository.UpdateCheckResult
 import com.calculator.app.floating.FloatingCalculatorService
 import com.calculator.app.ui.CalculatorAction
 import com.calculator.app.ui.CalculatorState
 import com.calculator.app.ui.CalculatorTab
 import com.calculator.app.ui.components.AngleModeToggleSwitch
 import com.calculator.app.ui.components.AppInfoDialog
+import com.calculator.app.ui.components.AppUpdateDialog
 import com.calculator.app.ui.components.CalculatorButton
 import com.calculator.app.ui.components.ClipboardHelper
 import com.calculator.app.ui.components.DisplaySection
@@ -80,6 +86,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,6 +103,61 @@ fun CalculatorScreen(
     val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
     var isMenuExpanded by remember { mutableStateOf(false) }
+
+    val updateRepo = remember { AppUpdateRepository(context) }
+    val installedVersion = remember { updateRepo.getInstalledVersionName() }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        delay(1500)
+        when (val result = updateRepo.checkForUpdate(force = false)) {
+            is UpdateCheckResult.UpdateAvailable -> {
+                availableUpdate = result.info
+                showUpdateDialog = true
+            }
+            else -> Unit
+        }
+    }
+
+    val openUpdateDownload: (AppUpdateInfo) -> Unit = { info ->
+        val targetUrl = info.apkDownloadUrl ?: info.releasePageUrl
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open browser", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val checkForUpdatesManually: () -> Unit = {
+        if (!isCheckingUpdate) {
+            isCheckingUpdate = true
+            coroutineScope.launch {
+                try {
+                    when (val result = updateRepo.checkForUpdate(force = true)) {
+                        is UpdateCheckResult.UpdateAvailable -> {
+                            availableUpdate = result.info
+                            showUpdateDialog = true
+                        }
+                        is UpdateCheckResult.UpToDate -> {
+                            availableUpdate = null
+                            Toast.makeText(
+                                context,
+                                "You're on the latest version (v${result.currentVersion})",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        is UpdateCheckResult.Error -> {
+                            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } finally {
+                    isCheckingUpdate = false
+                }
+            }
+        }
+    }
 
     val startFloatingWindow: () -> Unit = {
         val exprToPass = if (state.isResultCalculated && state.finalResult.isNotEmpty() && state.finalResult != "Error") {
@@ -156,21 +218,25 @@ fun CalculatorScreen(
 
     val openToolsTab: () -> Unit = {
         onAction(CalculatorAction.SelectTab(CalculatorTab.TOOLS))
-        coroutineScope.launch {
-            pagerState.animateScrollToPage(
-                page = CalculatorTab.TOOLS.ordinal,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
+        if (state.activeTab == CalculatorTab.TOOLS && pagerState.currentPage != CalculatorTab.TOOLS.ordinal) {
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(
+                    page = CalculatorTab.TOOLS.ordinal,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                )
+            }
         }
     }
 
     val backToCalculator: () -> Unit = {
         onAction(CalculatorAction.SelectTab(CalculatorTab.CALCULATOR))
-        coroutineScope.launch {
-            pagerState.animateScrollToPage(
-                page = CalculatorTab.CALCULATOR.ordinal,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
+        if (state.activeTab == CalculatorTab.CALCULATOR && pagerState.currentPage != CalculatorTab.CALCULATOR.ordinal) {
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(
+                    page = CalculatorTab.CALCULATOR.ordinal,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                )
+            }
         }
     }
 
@@ -187,9 +253,9 @@ fun CalculatorScreen(
         focusManager.clearFocus()
     }
 
-    // Sync external state.activeTab changes (e.g., history reuse from Tools tab)
+    // Sync state.activeTab changes with smooth single-owner pager animation
     LaunchedEffect(state.activeTab) {
-        if (!pagerState.isScrollInProgress && pagerState.targetPage != state.activeTab.ordinal) {
+        if (pagerState.targetPage != state.activeTab.ordinal) {
             pagerState.animateScrollToPage(
                 page = state.activeTab.ordinal,
                 animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
@@ -206,13 +272,7 @@ fun CalculatorScreen(
 
     // Pressing Back from Tools tab swipes back cleanly to Calculator
     BackHandler(enabled = pagerState.currentPage == CalculatorTab.TOOLS.ordinal) {
-        onAction(CalculatorAction.SelectTab(CalculatorTab.CALCULATOR))
-        coroutineScope.launch {
-            pagerState.animateScrollToPage(
-                page = CalculatorTab.CALCULATOR.ordinal,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
-        }
+        backToCalculator()
     }
 
     Scaffold(
@@ -284,6 +344,7 @@ fun CalculatorScreen(
                                 modeSwitchCount = modeSwitchCount,
                                 isMenuExpanded = isMenuExpanded,
                                 onToggleMenu = { isMenuExpanded = it },
+                                hasUpdateBadge = availableUpdate != null,
                                 onOpenFloatingWindow = onOpenFloatingWindow,
                                 onOpenHistory = { onAction(CalculatorAction.ToggleHistorySheet(true)) },
                                 onToggleScientific = { keypadAction(CalculatorAction.ToggleScientificMode) },
@@ -297,6 +358,10 @@ fun CalculatorScreen(
                                         onDismiss = { isMenuExpanded = false },
                                         state = state,
                                         onAction = onAction,
+                                        installedVersion = installedVersion,
+                                        availableUpdate = availableUpdate,
+                                        isCheckingUpdate = isCheckingUpdate,
+                                        onCheckForUpdates = checkForUpdatesManually,
                                         colors = colors
                                     )
                                 }
@@ -377,6 +442,7 @@ fun CalculatorScreen(
                             modeSwitchCount = modeSwitchCount,
                             isMenuExpanded = isMenuExpanded,
                             onToggleMenu = { isMenuExpanded = it },
+                            hasUpdateBadge = availableUpdate != null,
                             onOpenFloatingWindow = onOpenFloatingWindow,
                             onOpenHistory = { onAction(CalculatorAction.ToggleHistorySheet(true)) },
                             onToggleScientific = { keypadAction(CalculatorAction.ToggleScientificMode) },
@@ -390,6 +456,10 @@ fun CalculatorScreen(
                                     onDismiss = { isMenuExpanded = false },
                                     state = state,
                                     onAction = onAction,
+                                    installedVersion = installedVersion,
+                                    availableUpdate = availableUpdate,
+                                    isCheckingUpdate = isCheckingUpdate,
+                                    onCheckForUpdates = checkForUpdatesManually,
                                     colors = colors
                                 )
                             }
@@ -455,7 +525,27 @@ fun CalculatorScreen(
     // App Info Dialog
     if (state.isAppInfoDialogVisible) {
         AppInfoDialog(
+            versionName = installedVersion,
+            onCheckForUpdates = checkForUpdatesManually,
             onDismiss = { onAction(CalculatorAction.ToggleAppInfoDialog(false)) }
+        )
+    }
+
+    // GitHub Release Update Dialog
+    val pendingUpdate = availableUpdate
+    if (showUpdateDialog && pendingUpdate != null) {
+        AppUpdateDialog(
+            updateInfo = pendingUpdate,
+            onDownload = {
+                showUpdateDialog = false
+                openUpdateDownload(pendingUpdate)
+            },
+            onSkipVersion = {
+                updateRepo.skipVersion(pendingUpdate.latestVersion)
+                availableUpdate = null
+                showUpdateDialog = false
+            },
+            onDismiss = { showUpdateDialog = false }
         )
     }
 }
@@ -471,6 +561,7 @@ private fun CalculatorUtilityRow(
     modeSwitchCount: Int,
     isMenuExpanded: Boolean,
     onToggleMenu: (Boolean) -> Unit,
+    hasUpdateBadge: Boolean,
     onOpenFloatingWindow: () -> Unit,
     onOpenHistory: () -> Unit,
     onToggleScientific: () -> Unit,
@@ -507,6 +598,16 @@ private fun CalculatorUtilityRow(
                     modifier = Modifier.size(width = btnWidth, height = barHeight),
                     onClick = { onToggleMenu(true) }
                 )
+                if (hasUpdateBadge) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 5.dp, end = 6.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.operatorKeyText)
+                    )
+                }
                 menuContent()
             }
 
@@ -593,6 +694,10 @@ private fun CalculatorOptionsMenu(
     onDismiss: () -> Unit,
     state: CalculatorState,
     onAction: (CalculatorAction) -> Unit,
+    installedVersion: String,
+    availableUpdate: AppUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    onCheckForUpdates: () -> Unit,
     colors: CalculatorColors
 ) {
     val context = LocalContext.current
@@ -688,8 +793,7 @@ private fun CalculatorOptionsMenu(
             }
         )
 
-        // 3. Copy & Paste Quick Actions
-        val hasClip = ClipboardHelper.hasClipboardText(context)
+        // 3. Copy Quick Action
         val canCopy = state.expression.isNotEmpty() || (state.isResultCalculated && state.finalResult.isNotEmpty())
         if (canCopy) {
             DropdownMenuItem(
@@ -733,57 +837,57 @@ private fun CalculatorOptionsMenu(
             )
         }
 
-        if (hasClip) {
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(
-                            text = "Paste",
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            text = "Paste from clipboard",
-                            color = colors.textSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                },
-                leadingIcon = {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFEC4899).copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentPaste,
-                            contentDescription = null,
-                            tint = Color(0xFFEC4899),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                onClick = {
-                    onDismiss()
-                    val clipText = ClipboardHelper.getClipboardText(context)
-                    if (clipText != null) {
-                        onAction(CalculatorAction.Paste(clipText))
-                    }
-                }
-            )
-        }
-
         HorizontalDivider(
             color = dropdownColors.borderColor.copy(alpha = 0.35f),
             thickness = 1.dp,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
         )
 
-        // 4. App Info
+        // 4. Check for Updates
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text(
+                        text = "Check for Updates",
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = when {
+                            isCheckingUpdate -> "Checking GitHub releases..."
+                            availableUpdate != null -> "New v${availableUpdate.latestVersion} available"
+                            else -> "GitHub Releases"
+                        },
+                        color = if (availableUpdate != null) colors.operatorKeyText else colors.textSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+            },
+            leadingIcon = {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0EA5E9).copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SystemUpdate,
+                        contentDescription = null,
+                        tint = Color(0xFF0EA5E9),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            },
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            onClick = {
+                onDismiss()
+                onCheckForUpdates()
+            }
+        )
+
+        // 5. App Info
         DropdownMenuItem(
             text = {
                 Column {
@@ -794,7 +898,7 @@ private fun CalculatorOptionsMenu(
                         fontSize = 15.sp
                     )
                     Text(
-                        text = "Version 1.5.0 & tools suite",
+                        text = "Version $installedVersion & tools suite",
                         color = colors.textSecondary,
                         fontSize = 12.sp
                     )
