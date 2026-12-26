@@ -30,7 +30,7 @@ import com.calculator.app.ui.theme.LocalCalculatorColors
 
 @Composable
 fun AppInfoDialog(
-    versionName: String = "1.5.1",
+    versionName: String = "1.5.2",
     onCheckForUpdates: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -71,7 +71,7 @@ fun AppInfoDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScrollWithBoundaryHaptics(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
@@ -97,7 +97,7 @@ fun AppInfoDialog(
                     FeatureBullet(text = "Draggable DEG / RAD toggle and 2×4 Trigonometry menu (sin, cos, tan, csc, sec, cot + 2nd & hyp)")
                     FeatureBullet(text = "Powers & roots (xʸ, ˣ√y, ³√, eˣ, 2ˣ, 10ˣ), logarithms (log, ln, logₓy), |x|, n! & Ans memory")
                     FeatureBullet(text = "12-significant-digit precision rounding, auto bracket balancing & clean Error handling")
-                    FeatureBullet(text = "Persistent calculation history with Room database")
+                    FeatureBullet(text = "Persistent calculation history with larger readable text & quick controls")
                 }
 
                 // Feature Group 2: Floating Calculator
@@ -107,9 +107,9 @@ fun AppInfoDialog(
                     tint = Color(0xFF38BDF8)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FeatureBullet(text = "Launch anytime from the Floating Window icon next to the menu bar")
-                    FeatureBullet(text = "Draggable compact overlay that works on top of any app")
-                    FeatureBullet(text = "Built-in Standard / Scientific toggle, DEG/RAD switch, minimize bubble & full-screen restore")
+                    FeatureBullet(text = "Matches the main calculator look with full Standard & Scientific morphing keypads")
+                    FeatureBullet(text = "Resizeable floating window (corner drag handle) & smooth screen-edge dragging")
+                    FeatureBullet(text = "Includes all scientific & 2×4 trigonometry keys, inline history, minimize bubble & full-screen restore")
                 }
 
                 // Feature Group 3: Draggable Cursor
@@ -143,9 +143,10 @@ fun AppInfoDialog(
                     tint = Color(0xFF8B5CF6)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    FeatureBullet(text = "11 Unit Converters with live currency exchange rates and animated Swap")
-                    FeatureBullet(text = "Searchable History-style unit picker sheet (bottom sheet in portrait, right-pane overlay in landscape)")
-                    FeatureBullet(text = "Custom converter numpad without unwanted soft keyboard popups")
+                    FeatureBullet(text = "11 Unit Converters with 72 world currencies, live exchange rates & approximate local currency auto-pick")
+                    FeatureBullet(text = "Alphabetically sorted Metric & Imperial unit groups with A–Z jump scrollbar & aligned symbol columns")
+                    FeatureBullet(text = "Searchable unit picker sheets (portrait bottom sheet & landscape right-pane overlay) with custom numpad")
+                    FeatureBullet(text = "Tactile top/bottom scroll boundary haptics & accidental sheet-dismissal protection")
                     FeatureBullet(text = "Financial Calculators: Loan EMI, Investment (SIP), GST & Discount")
                     FeatureBullet(text = "Date & Time differences, add/subtract & Age calculator")
                     FeatureBullet(text = "BMI Calculator & Multi-Base Programmer Converter (HEX, DEC, OCT, BIN)")

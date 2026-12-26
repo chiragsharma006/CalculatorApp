@@ -15,38 +15,45 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,18 +62,29 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,28 +105,29 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.calculator.app.CalculatorApplication
 import com.calculator.app.MainActivity
 import com.calculator.app.R
-import com.calculator.app.data.preferences.AppThemeMode
+import com.calculator.app.data.local.CalculationRecord
 import com.calculator.app.data.preferences.LocalNumberingSystem
-import com.calculator.app.data.preferences.NumberingSystem
-import com.calculator.app.data.repository.CalculatorRepository
-import com.calculator.app.domain.EvalResult
-import com.calculator.app.domain.MathEvaluator
 import com.calculator.app.domain.format.NumberFormatter
+import com.calculator.app.ui.CalculatorAction
+import com.calculator.app.ui.CalculatorState
 import com.calculator.app.ui.CalculatorViewModel
-import com.calculator.app.ui.components.rememberAreAppIconsRound
-import com.calculator.app.ui.theme.CalculatorColors
+import com.calculator.app.ui.components.ClipboardHelper
+import com.calculator.app.ui.components.KeypadSection
+import com.calculator.app.ui.components.LazyListBoundaryHaptics
+import com.calculator.app.ui.components.ScienceModeToggleButton
 import com.calculator.app.ui.theme.CalculatorTheme
 import com.calculator.app.ui.theme.LocalCalculatorColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Foreground overlay service providing a draggable, theme-aware floating calculator
- * that works on top of any other app.
+ * Foreground overlay service providing a draggable, resizeable floating calculator
+ * that mirrors the main calculator layout, buttons, and scientific functions.
  */
 class FloatingCalculatorService : Service() {
 
@@ -118,24 +137,17 @@ class FloatingCalculatorService : Service() {
     private lateinit var lifecycleOwner: OverlayLifecycleOwner
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val evaluator = MathEvaluator()
-    private lateinit var repository: CalculatorRepository
-
-    private var expression by mutableStateOf("")
-    private var previewResult by mutableStateOf("")
-    private var finalResult by mutableStateOf("")
-    private var errorMessage by mutableStateOf<String?>(null)
-    private var isResultCalculated by mutableStateOf(false)
+    private lateinit var viewModel: CalculatorViewModel
     private var isMinimized by mutableStateOf(false)
-    private var isScientific by mutableStateOf(false)
-    private var isDegreeMode by mutableStateOf(true)
-    private var lastAnswer by mutableStateOf(0.0)
+    private var expandedWidthPx = 0
+    private var expandedHeightPx = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        repository = (application as CalculatorApplication).repository
+        val repository = (application as CalculatorApplication).repository
+        viewModel = CalculatorViewModel(repository, externalScope = serviceScope)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         createNotificationChannel()
@@ -152,11 +164,13 @@ class FloatingCalculatorService : Service() {
 
         val metrics = resources.displayMetrics
         val density = metrics.density
-        val initialWidthPx = (284f * density).roundToInt().coerceAtMost((metrics.widthPixels * 0.88f).roundToInt())
+        val (minW, maxW, minH, maxH) = sizeBoundsPx()
+        expandedWidthPx = (312f * density).roundToInt().coerceIn(minW, maxW)
+        expandedHeightPx = (468f * density).roundToInt().coerceIn(minH, maxH)
 
         overlayParams = WindowManager.LayoutParams(
-            initialWidthPx,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            expandedWidthPx,
+            expandedHeightPx,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -164,7 +178,7 @@ class FloatingCalculatorService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = ((metrics.widthPixels - initialWidthPx) / 2).coerceAtLeast(0)
+            x = ((metrics.widthPixels - expandedWidthPx) / 2).coerceAtLeast(0)
             y = (metrics.heightPixels * 0.14f).roundToInt().coerceAtLeast(0)
         }
 
@@ -179,33 +193,24 @@ class FloatingCalculatorService : Service() {
             setViewTreeViewModelStoreOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent {
-                val themeMode by repository.themeMode.collectAsState(initial = AppThemeMode.DARK)
-                val numberingSystem by repository.numberingSystem.collectAsState(initial = NumberingSystem.INTERNATIONAL)
-
-                CalculatorTheme(themeMode = themeMode) {
-                    CompositionLocalProvider(LocalNumberingSystem provides numberingSystem) {
+                val state by viewModel.state.collectAsState()
+                CalculatorTheme(themeMode = state.themeMode) {
+                    CompositionLocalProvider(LocalNumberingSystem provides state.numberingSystem) {
                         FloatingCalculatorCard(
-                            expression = expression,
-                            previewResult = previewResult,
-                            finalResult = finalResult,
-                            errorMessage = errorMessage,
-                            isResultCalculated = isResultCalculated,
+                            state = state,
                             isMinimized = isMinimized,
-                            isScientific = isScientific,
-                            isDegreeMode = isDegreeMode,
-                            onDrag = { dx, dy -> moveOverlayBy(dx, dy) },
+                            touchSlopPx = ViewConfiguration.get(this@FloatingCalculatorService).scaledTouchSlop.toFloat(),
+                            currentWindowOrigin = { overlayParams.x to overlayParams.y },
+                            currentWindowSize = { expandedWidthPx to expandedHeightPx },
+                            onMoveTo = { targetX, targetY -> moveOverlayTo(targetX, targetY) },
+                            onResizeTo = { targetW, targetH -> resizeOverlayTo(targetW, targetH) },
                             onToggleMinimize = {
                                 isMinimized = !isMinimized
                                 resizeWindowForMode(isMinimized)
                             },
-                            onToggleScientific = { isScientific = !isScientific },
-                            onToggleAngleMode = {
-                                isDegreeMode = !isDegreeMode
-                                refreshPreview()
-                            },
                             onExpandToApp = { expandBackToApp() },
                             onClose = { stopSelf() },
-                            onKey = ::handleFloatingKey
+                            onAction = viewModel::onAction
                         )
                     }
                 }
@@ -229,18 +234,14 @@ class FloatingCalculatorService : Service() {
             ACTION_START -> {
                 intent.getStringExtra(EXTRA_EXPRESSION)?.let { incomingExpr ->
                     if (incomingExpr.isNotBlank()) {
-                        expression = incomingExpr
-                        finalResult = ""
-                        errorMessage = null
-                        isResultCalculated = false
-                        refreshPreview()
+                        viewModel.onAction(CalculatorAction.ReplaceExpression(incomingExpr, incomingExpr.length))
                     }
                 }
                 if (intent.hasExtra(EXTRA_DEGREE_MODE)) {
-                    isDegreeMode = intent.getBooleanExtra(EXTRA_DEGREE_MODE, true)
-                }
-                if (intent.hasExtra(EXTRA_ANS_VALUE)) {
-                    lastAnswer = intent.getDoubleExtra(EXTRA_ANS_VALUE, 0.0)
+                    val wantDeg = intent.getBooleanExtra(EXTRA_DEGREE_MODE, true)
+                    if (viewModel.state.value.isDegreeMode != wantDeg) {
+                        viewModel.onAction(CalculatorAction.ToggleAngleMode)
+                    }
                 }
                 if (isMinimized) {
                     isMinimized = false
@@ -268,15 +269,41 @@ class FloatingCalculatorService : Service() {
         }
     }
 
-    private fun moveOverlayBy(dx: Float, dy: Float) {
+    private fun sizeBoundsPx(): List<Int> {
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        val minW = (244f * density).roundToInt().coerceAtMost((metrics.widthPixels * 0.85f).roundToInt())
+        val maxW = minOf((460f * density).roundToInt(), (metrics.widthPixels * 0.94f).roundToInt()).coerceAtLeast(minW)
+        val minH = (348f * density).roundToInt().coerceAtMost((metrics.heightPixels * 0.82f).roundToInt())
+        val maxH = minOf((640f * density).roundToInt(), (metrics.heightPixels * 0.86f).roundToInt()).coerceAtLeast(minH)
+        return listOf(minW, maxW, minH, maxH)
+    }
+
+    private fun moveOverlayTo(targetX: Int, targetY: Int) {
         if (!::overlayView.isInitialized || !overlayView.isAttachedToWindow) return
         val metrics = resources.displayMetrics
         val viewWidth = overlayView.width.takeIf { it > 0 } ?: overlayParams.width
-        val viewHeight = overlayView.height.takeIf { it > 0 } ?: 100
+        val viewHeight = overlayView.height.takeIf { it > 0 } ?: overlayParams.height
         val maxX = (metrics.widthPixels - viewWidth).coerceAtLeast(0)
         val maxY = (metrics.heightPixels - viewHeight).coerceAtLeast(0)
-        overlayParams.x = (overlayParams.x + dx.roundToInt()).coerceIn(0, maxX)
-        overlayParams.y = (overlayParams.y + dy.roundToInt()).coerceIn(0, maxY)
+        overlayParams.x = targetX.coerceIn(0, maxX)
+        overlayParams.y = targetY.coerceIn(0, maxY)
+        try {
+            windowManager.updateViewLayout(overlayView, overlayParams)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun resizeOverlayTo(targetW: Int, targetH: Int) {
+        if (!::overlayView.isInitialized || !overlayView.isAttachedToWindow || isMinimized) return
+        val metrics = resources.displayMetrics
+        val (minW, maxW, minH, maxH) = sizeBoundsPx()
+        expandedWidthPx = targetW.coerceIn(minW, maxW)
+        expandedHeightPx = targetH.coerceIn(minH, maxH)
+        overlayParams.width = expandedWidthPx
+        overlayParams.height = expandedHeightPx
+        overlayParams.x = overlayParams.x.coerceIn(0, (metrics.widthPixels - expandedWidthPx).coerceAtLeast(0))
+        overlayParams.y = overlayParams.y.coerceIn(0, (metrics.heightPixels - expandedHeightPx).coerceAtLeast(0))
         try {
             windowManager.updateViewLayout(overlayView, overlayParams)
         } catch (_: Exception) {
@@ -287,13 +314,21 @@ class FloatingCalculatorService : Service() {
         if (!::overlayView.isInitialized || !overlayView.isAttachedToWindow) return
         val metrics = resources.displayMetrics
         val density = metrics.density
-        overlayParams.width = if (minimized) {
-            WindowManager.LayoutParams.WRAP_CONTENT
+        if (minimized) {
+            overlayParams.width = WindowManager.LayoutParams.WRAP_CONTENT
+            overlayParams.height = WindowManager.LayoutParams.WRAP_CONTENT
+            val bubblePx = (52f * density).roundToInt()
+            overlayParams.x = overlayParams.x.coerceIn(0, (metrics.widthPixels - bubblePx).coerceAtLeast(0))
+            overlayParams.y = overlayParams.y.coerceIn(0, (metrics.heightPixels - bubblePx).coerceAtLeast(0))
         } else {
-            (284f * density).roundToInt().coerceAtMost((metrics.widthPixels * 0.88f).roundToInt())
+            val (minW, maxW, minH, maxH) = sizeBoundsPx()
+            expandedWidthPx = expandedWidthPx.coerceIn(minW, maxW)
+            expandedHeightPx = expandedHeightPx.coerceIn(minH, maxH)
+            overlayParams.width = expandedWidthPx
+            overlayParams.height = expandedHeightPx
+            overlayParams.x = overlayParams.x.coerceIn(0, (metrics.widthPixels - expandedWidthPx).coerceAtLeast(0))
+            overlayParams.y = overlayParams.y.coerceIn(0, (metrics.heightPixels - expandedHeightPx).coerceAtLeast(0))
         }
-        val viewW = if (minimized) (54f * density).roundToInt() else overlayParams.width
-        overlayParams.x = overlayParams.x.coerceIn(0, (metrics.widthPixels - viewW).coerceAtLeast(0))
         try {
             windowManager.updateViewLayout(overlayView, overlayParams)
         } catch (_: Exception) {
@@ -301,170 +336,14 @@ class FloatingCalculatorService : Service() {
     }
 
     private fun expandBackToApp() {
+        val currentState = viewModel.state.value
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_RESTORE_EXPRESSION, expression)
-            putExtra(MainActivity.EXTRA_RESTORE_DEGREE_MODE, isDegreeMode)
+            putExtra(MainActivity.EXTRA_RESTORE_EXPRESSION, currentState.expression)
+            putExtra(MainActivity.EXTRA_RESTORE_DEGREE_MODE, currentState.isDegreeMode)
         }
         startActivity(intent)
         stopSelf()
-    }
-
-    private fun handleFloatingKey(key: String) {
-        when (key) {
-            "AC" -> {
-                expression = ""
-                previewResult = ""
-                finalResult = ""
-                errorMessage = null
-                isResultCalculated = false
-            }
-            "DEL" -> {
-                if (expression.isEmpty()) return
-                val tokens = listOf("log(", "ln(", "sin(", "cos(", "tan(", "√(", " + ", " − ", " × ", " ÷ ", " ^ ", " % ", "(-")
-                val match = tokens.firstOrNull { expression.endsWith(it) }
-                expression = if (match != null) expression.dropLast(match.length) else expression.dropLast(1)
-                finalResult = ""
-                errorMessage = null
-                isResultCalculated = false
-                refreshPreview()
-            }
-            "=" -> {
-                val trimmed = expression.trim()
-                if (trimmed.isEmpty()) return
-                val balanced = CalculatorViewModel.autoBalanceParentheses(trimmed)
-                when (val res = evaluator.evaluate(balanced, isDegreeMode = isDegreeMode, ansValue = lastAnswer)) {
-                    is EvalResult.Success -> {
-                        expression = balanced
-                        finalResult = res.formatted
-                        lastAnswer = res.value
-                        previewResult = ""
-                        errorMessage = null
-                        isResultCalculated = true
-                        serviceScope.launch {
-                            repository.saveCalculation(balanced, res.formatted)
-                        }
-                    }
-                    is EvalResult.Error -> {
-                        errorMessage = res.message
-                        finalResult = ""
-                        isResultCalculated = false
-                    }
-                }
-            }
-            "+", "−", "×", "÷", "^" -> {
-                if (isResultCalculated && finalResult.isNotEmpty() && finalResult != "Error") {
-                    expression = "$finalResult $key "
-                    finalResult = ""
-                    errorMessage = null
-                    isResultCalculated = false
-                    return
-                }
-                val trimmed = expression.trimEnd()
-                if (trimmed.isEmpty()) {
-                    if (key == "−") {
-                        expression = "-"
-                        errorMessage = null
-                    }
-                    return
-                }
-                if (key == "−" && (trimmed.endsWith("×") || trimmed.endsWith("÷") || trimmed.endsWith("^") || trimmed.endsWith("("))) {
-                    expression = "$trimmed -"
-                    errorMessage = null
-                    return
-                }
-                val last = trimmed.last()
-                if (CalculatorViewModel.isOperatorChar(last)) {
-                    val dropped = trimmed.dropLast(1).trimEnd()
-                    if (dropped.isNotEmpty()) {
-                        expression = "$dropped $key "
-                    }
-                } else if (last != '(') {
-                    expression = "$trimmed $key "
-                }
-                errorMessage = null
-                isResultCalculated = false
-            }
-            "%" -> {
-                if (isResultCalculated && finalResult.isNotEmpty() && finalResult != "Error") {
-                    expression = "$finalResult%"
-                    finalResult = ""
-                    errorMessage = null
-                    isResultCalculated = false
-                    refreshPreview()
-                    return
-                }
-                val last = expression.lastOrNull() ?: return
-                if (last.isDigit() || last == ')') {
-                    expression += "%"
-                    refreshPreview()
-                }
-            }
-            "." -> {
-                if (isResultCalculated) {
-                    expression = "0."
-                    finalResult = ""
-                    previewResult = ""
-                    errorMessage = null
-                    isResultCalculated = false
-                    return
-                }
-                val segment = expression.takeLastWhile { it.isDigit() || it == '.' }
-                if (!segment.contains('.')) {
-                    expression += if (segment.isNotEmpty()) "." else "0."
-                    errorMessage = null
-                    refreshPreview()
-                }
-            }
-            "()" -> {
-                if (isResultCalculated) {
-                    expression = "("
-                    finalResult = ""
-                    previewResult = ""
-                    errorMessage = null
-                    isResultCalculated = false
-                    return
-                }
-                val open = expression.count { it == '(' }
-                val close = expression.count { it == ')' }
-                val last = expression.trimEnd().lastOrNull()
-                if (open > close && last != null && (last.isDigit() || last == ')' || last == 'π' || last == 'e' || last == '%')) {
-                    expression += ")"
-                } else {
-                    expression += "("
-                }
-                errorMessage = null
-                refreshPreview()
-            }
-            else -> {
-                if (isResultCalculated) {
-                    expression = key
-                    finalResult = ""
-                    previewResult = ""
-                    errorMessage = null
-                    isResultCalculated = false
-                } else if (expression == "0" && key.length == 1 && key[0].isDigit()) {
-                    expression = key
-                } else {
-                    expression += key
-                }
-                errorMessage = null
-                refreshPreview()
-            }
-        }
-    }
-
-    private fun refreshPreview() {
-        val clean = expression.trim()
-        if (clean.isEmpty() || clean.toDoubleOrNull() != null) {
-            previewResult = ""
-            return
-        }
-        val balanced = CalculatorViewModel.autoBalanceParentheses(clean)
-        previewResult = when (val res = evaluator.evaluate(balanced, isDegreeMode = isDegreeMode, ansValue = lastAnswer)) {
-            is EvalResult.Success -> res.formatted
-            is EvalResult.Error -> ""
-        }
     }
 
     private fun createNotificationChannel() {
@@ -523,6 +402,12 @@ class FloatingCalculatorService : Service() {
                 Uri.parse("package:${context.packageName}")
             )
 
+        fun createAppDetailsIntent(context: Context): Intent =
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)
+            )
+
         fun start(
             context: Context,
             expression: String = "",
@@ -558,30 +443,32 @@ private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, Saved
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun FloatingCalculatorCard(
-    expression: String,
-    previewResult: String,
-    finalResult: String,
-    errorMessage: String?,
-    isResultCalculated: Boolean,
+    state: CalculatorState,
     isMinimized: Boolean,
-    isScientific: Boolean,
-    isDegreeMode: Boolean,
-    onDrag: (Float, Float) -> Unit,
+    touchSlopPx: Float,
+    currentWindowOrigin: () -> Pair<Int, Int>,
+    currentWindowSize: () -> Pair<Int, Int>,
+    onMoveTo: (Int, Int) -> Unit,
+    onResizeTo: (Int, Int) -> Unit,
     onToggleMinimize: () -> Unit,
-    onToggleScientific: () -> Unit,
-    onToggleAngleMode: () -> Unit,
     onExpandToApp: () -> Unit,
     onClose: () -> Unit,
-    onKey: (String) -> Unit
+    onAction: (CalculatorAction) -> Unit
 ) {
     val colors = LocalCalculatorColors.current
-    val numberingSystem = LocalNumberingSystem.current
-    val useCapsuleStyle = rememberAreAppIconsRound()
-    val keyCorner = if (useCapsuleStyle) 50.dp else 10.dp
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
     if (isMinimized) {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startOriginX = 0
+        var startOriginY = 0
+        var isDragging = false
+
         Surface(
             color = colors.equalsKeyBg,
             shape = CircleShape,
@@ -589,13 +476,37 @@ private fun FloatingCalculatorCard(
             border = BorderStroke(1.5.dp, colors.operatorKeyText.copy(alpha = 0.6f)),
             modifier = Modifier
                 .size(52.dp)
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        onDrag(dragAmount.x, dragAmount.y)
+                .pointerInteropFilter { event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downRawX = event.rawX
+                            downRawY = event.rawY
+                            val origin = currentWindowOrigin()
+                            startOriginX = origin.first
+                            startOriginY = origin.second
+                            isDragging = false
+                            true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dx = event.rawX - downRawX
+                            val dy = event.rawY - downRawY
+                            if (!isDragging && hypot(dx, dy) > touchSlopPx) {
+                                isDragging = true
+                            }
+                            if (isDragging) {
+                                onMoveTo(startOriginX + dx.roundToInt(), startOriginY + dy.roundToInt())
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (!isDragging) {
+                                onToggleMinimize()
+                            }
+                            true
+                        }
+                        else -> false
                     }
                 }
-                .clickable { onToggleMinimize() }
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -609,215 +520,484 @@ private fun FloatingCalculatorCard(
         return
     }
 
-    val formattedExpr = remember(expression, numberingSystem) {
-        NumberFormatter.formatExpression(expression, numberingSystem).formattedText
+    var modeSwitchCount by remember { mutableIntStateOf(0) }
+    var isHistoryOpen by remember { mutableStateOf(false) }
+
+    val wrappedAction: (CalculatorAction) -> Unit = { action ->
+        if (action is CalculatorAction.ToggleScientificMode) {
+            modeSwitchCount++
+        }
+        onAction(action)
     }
-    val formattedFinal = remember(finalResult, numberingSystem) {
-        NumberFormatter.formatNumber(finalResult, numberingSystem)
+
+    val formattedExpr = remember(state.expression, state.numberingSystem) {
+        NumberFormatter.formatExpression(state.expression, state.numberingSystem).formattedText
     }
-    val formattedPreview = remember(previewResult, numberingSystem) {
-        NumberFormatter.formatNumber(previewResult, numberingSystem)
+    val formattedFinal = remember(state.finalResult, state.numberingSystem) {
+        NumberFormatter.formatNumber(state.finalResult, state.numberingSystem)
+    }
+    val formattedPreview = remember(state.previewResult, state.numberingSystem) {
+        NumberFormatter.formatNumber(state.previewResult, state.numberingSystem)
+    }
+
+    val exprScrollState = rememberScrollState()
+    LaunchedEffect(formattedExpr) {
+        exprScrollState.scrollTo(exprScrollState.maxValue)
     }
 
     Surface(
-        color = colors.background.copy(alpha = 0.96f),
-        shape = RoundedCornerShape(20.dp),
-        shadowElevation = 14.dp,
-        border = BorderStroke(1.dp, colors.operatorKeyText.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth()
+        color = colors.background,
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 18.dp,
+        border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = 0.2f)),
+        modifier = Modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            // Draggable Title Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            onDrag(dragAmount.x, dragAmount.y)
-                        }
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val uiScale = minOf(maxWidth / 348.dp, maxHeight / 560.dp).coerceIn(0.62f, 1.05f)
+            val displayHeight = (maxHeight * 0.19f).coerceIn(64.dp, 120.dp)
+            val hPad = (8f * uiScale).dp
+
+            var moveDownRawX = 0f
+            var moveDownRawY = 0f
+            var moveStartX = 0
+            var moveStartY = 0
+
+            var resizeDownRawX = 0f
+            var resizeDownRawY = 0f
+            var resizeStartW = 0
+            var resizeStartH = 0
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Minimalist Drag Header + Window Controls
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DragIndicator,
-                        contentDescription = "Drag",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "Calc",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary
-                    )
-                    Surface(
-                        color = if (isScientific) colors.operatorKeyBg else colors.functionKeyBg,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onToggleScientific() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Science,
-                                contentDescription = "Toggle Scientific",
-                                tint = if (isScientific) colors.operatorKeyText else colors.functionKeyText,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = if (isScientific) "Sci" else "Std",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isScientific) colors.operatorKeyText else colors.functionKeyText
-                            )
-                        }
-                    }
-                    if (isScientific) {
-                        Surface(
-                            color = colors.functionKeyBg,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onToggleAngleMode() }
-                        ) {
-                            Text(
-                                text = if (isDegreeMode) "DEG" else "RAD",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.operatorKeyText,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FloatingHeaderIcon(Icons.Default.OpenInFull, "Full Screen", colors.textPrimary, onExpandToApp)
-                    FloatingHeaderIcon(Icons.Default.Remove, "Minimize", colors.textPrimary, onToggleMinimize)
-                    FloatingHeaderIcon(Icons.Default.Close, "Close", colors.clearKeyText, onClose)
-                }
-            }
-
-            // Compact Display Card
-            Surface(
-                color = colors.surface,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.End
+                        .height((28f * uiScale).coerceIn(24f, 32f).dp)
+                        .padding(horizontal = hPad),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = formattedExpr.ifEmpty { "0" },
-                        fontSize = if (isResultCalculated) 15.sp else 24.sp,
-                        fontWeight = if (isResultCalculated) FontWeight.Normal else FontWeight.SemiBold,
-                        color = if (isResultCalculated) colors.textSecondary else colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier.height(24.dp),
-                        contentAlignment = Alignment.CenterEnd
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pointerInteropFilter { event ->
+                                when (event.actionMasked) {
+                                    MotionEvent.ACTION_DOWN -> {
+                                        moveDownRawX = event.rawX
+                                        moveDownRawY = event.rawY
+                                        val origin = currentWindowOrigin()
+                                        moveStartX = origin.first
+                                        moveStartY = origin.second
+                                        true
+                                    }
+                                    MotionEvent.ACTION_MOVE -> {
+                                        val dx = event.rawX - moveDownRawX
+                                        val dy = event.rawY - moveDownRawY
+                                        onMoveTo(moveStartX + dx.roundToInt(), moveStartY + dy.roundToInt())
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        when {
-                            errorMessage != null -> Text(
-                                text = errorMessage,
-                                fontSize = 14.sp,
+                        Icon(
+                            imageVector = Icons.Default.DragIndicator,
+                            contentDescription = "Move Window",
+                            tint = colors.textSecondary.copy(alpha = 0.7f),
+                            modifier = Modifier.size((15f * uiScale).coerceAtLeast(12f).dp)
+                        )
+                        Text(
+                            text = "Calculator",
+                            fontSize = (11.5f * uiScale).coerceAtLeast(9.5f).sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy((2f * uiScale).dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FloatingHeaderIcon(Icons.Default.OpenInFull, "Full Screen", colors.textPrimary, uiScale, onExpandToApp)
+                        FloatingHeaderIcon(Icons.Default.Remove, "Minimize", colors.textPrimary, uiScale, onToggleMinimize)
+                        FloatingHeaderIcon(Icons.Default.Close, "Close", colors.clearKeyText, uiScale, onClose)
+                    }
+                }
+
+                if (isHistoryOpen) {
+                    FloatingHistoryView(
+                        historyList = state.historyList,
+                        numberingSystem = state.numberingSystem,
+                        uiScale = uiScale,
+                        onSelectExpression = { record, reuseResult ->
+                            onAction(CalculatorAction.HistoryItemClicked(record, reuseResult))
+                            isHistoryOpen = false
+                        },
+                        onDeleteRecord = { record ->
+                            onAction(CalculatorAction.DeleteHistoryItem(record))
+                        },
+                        onClearAll = {
+                            onAction(CalculatorAction.ClearAllHistory)
+                        },
+                        onCloseHistory = { isHistoryOpen = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
+                    // Clean Full-Bleed Display Area (matching DisplaySection)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(displayHeight)
+                            .padding(horizontal = (14f * uiScale).dp, vertical = (4f * uiScale).dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                val textToCopy = if (state.isResultCalculated && state.finalResult.isNotEmpty()) {
+                                    state.finalResult
+                                } else {
+                                    state.expression
+                                }
+                                if (textToCopy.isNotEmpty()) {
+                                    ClipboardHelper.copy(context, textToCopy)
+                                }
+                            },
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.Bottom
+                    ) {
+                        val exprFontSp = if (state.isResultCalculated) 26f * uiScale else 38f * uiScale
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(exprScrollState),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Text(
+                                text = formattedExpr.ifEmpty { "0" },
+                                fontSize = exprFontSp.coerceAtLeast(18f).sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.error,
+                                color = if (state.expression.isEmpty()) colors.textSecondary.copy(alpha = 0.5f)
+                                else if (state.isResultCalculated) colors.textSecondary
+                                else colors.textPrimary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            isResultCalculated && formattedFinal.isNotEmpty() -> Text(
-                                text = "= $formattedFinal",
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            formattedPreview.isNotEmpty() -> Text(
-                                text = "= $formattedPreview",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                textAlign = TextAlign.End
                             )
                         }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((34f * uiScale).coerceIn(22f, 44f).dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            when {
+                                state.errorMessage != null -> Text(
+                                    text = state.errorMessage,
+                                    fontSize = (18f * uiScale).coerceAtLeast(12f).sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                state.isResultCalculated && formattedFinal.isNotEmpty() -> Text(
+                                    text = "= $formattedFinal",
+                                    fontSize = (32f * uiScale).coerceAtLeast(19f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                formattedPreview.isNotEmpty() -> Text(
+                                    text = "= $formattedPreview",
+                                    fontSize = (22f * uiScale).coerceAtLeast(14f).sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
-                }
-            }
 
-            // Optional Compact Scientific Row
-            AnimatedVisibility(
-                visible = isScientific,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                        FloatingKey("sin", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 11.5f) { onKey("sin(") }
-                        FloatingKey("cos", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 11.5f) { onKey("cos(") }
-                        FloatingKey("tan", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 11.5f) { onKey("tan(") }
-                        FloatingKey("log", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 11.5f) { onKey("log(") }
+                    // Minimalist Icon-Only Utility Bar (matching Main Calculator)
+                    val barHeight = (34f * uiScale).coerceIn(26f, 38f).dp
+                    val iconSize = (20f * uiScale).coerceIn(16f, 22f).dp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = hPad, vertical = (2f * uiScale).dp)
+                            .height(barHeight),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy((4f * uiScale).dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FloatingUtilityIcon(
+                                icon = Icons.Default.History,
+                                contentDescription = "History",
+                                tint = colors.textPrimary,
+                                iconSize = iconSize,
+                                modifier = Modifier.size(barHeight)
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isHistoryOpen = true
+                            }
+
+                            ScienceModeToggleButton(
+                                isScientificMode = state.isScientificMode,
+                                modeSwitchCount = modeSwitchCount,
+                                onClick = { wrappedAction(CalculatorAction.ToggleScientificMode) },
+                                iconSize = iconSize,
+                                showBackground = false,
+                                colors = colors,
+                                modifier = Modifier.size(barHeight)
+                            )
+                        }
+
+                        FloatingUtilityIcon(
+                            icon = Icons.AutoMirrored.Filled.Backspace,
+                            contentDescription = "Backspace",
+                            tint = colors.textPrimary,
+                            iconSize = iconSize,
+                            modifier = Modifier.size(width = (44f * uiScale).coerceAtLeast(34f).dp, height = barHeight)
+                        ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            wrappedAction(CalculatorAction.Backspace)
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                        FloatingKey("√", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 13f) { onKey("√(") }
-                        FloatingKey("xʸ", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 12f) { onKey("^") }
-                        FloatingKey("π", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 13f) { onKey("π") }
-                        FloatingKey("ln", colors.functionKeyBg, colors.functionKeyText, keyCorner, Modifier.weight(1f), 11.5f) { onKey("ln(") }
-                    }
-                }
-            }
 
-            HorizontalDivider(color = colors.textSecondary.copy(alpha = 0.16f), thickness = 1.dp)
+                    HorizontalDivider(
+                        color = colors.textSecondary.copy(alpha = 0.35f),
+                        thickness = 1.5.dp,
+                        modifier = Modifier.padding(horizontal = hPad, vertical = (2f * uiScale).dp)
+                    )
 
-            // Compact 4x5 Standard Keypad
-            val rows = listOf(
-                listOf("AC", "()", "%", "÷"),
-                listOf("7", "8", "9", "×"),
-                listOf("4", "5", "6", "−"),
-                listOf("1", "2", "3", "+"),
-                listOf("0", ".", "DEL", "=")
-            )
-
-            rows.forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    row.forEach { key ->
-                        val (bg, fg) = floatingKeyColors(key, colors)
-                        FloatingKey(
-                            label = if (key == "DEL") "" else key,
-                            icon = if (key == "DEL") Icons.AutoMirrored.Filled.Backspace else null,
-                            bg = bg,
-                            fg = fg,
-                            corner = keyCorner,
-                            modifier = Modifier.weight(1f),
-                            fontSizeSp = if (key in listOf("AC", "()", "%")) 14f else 17f,
-                            onClick = { onKey(key) }
+                    // Morphing Standard (4x5) <-> Scientific (5x7) Keypad identical to Main Calculator
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    ) {
+                        KeypadSection(
+                            onAction = wrappedAction,
+                            isScientificMode = state.isScientificMode,
+                            isDegreeMode = state.isDegreeMode,
+                            isInvMode = state.isInvMode,
+                            isHypMode = state.isHypMode,
+                            modeSwitchCount = modeSwitchCount,
+                            isLandscape = false,
+                            availableKeypadHeight = maxHeight,
+                            fontScale = uiScale,
+                            horizontalPaddingOverride = hPad,
+                            useInlineTrigMenu = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                }
+            }
+
+            // Bottom-right Corner Resize Grip
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(width = 34.dp, height = 22.dp)
+                    .pointerInteropFilter { event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                resizeDownRawX = event.rawX
+                                resizeDownRawY = event.rawY
+                                val size = currentWindowSize()
+                                resizeStartW = size.first
+                                resizeStartH = size.second
+                                true
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                val dx = event.rawX - resizeDownRawX
+                                val dy = event.rawY - resizeDownRawY
+                                onResizeTo(resizeStartW + dx.roundToInt(), resizeStartH + dy.roundToInt())
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                contentAlignment = Alignment.BottomEnd
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .padding(end = 7.dp, bottom = 6.dp)
+                        .size(11.dp)
+                ) {
+                    val cornerPath = Path().apply {
+                        moveTo(size.width * 0.25f, size.height)
+                        lineTo(size.width * 0.78f, size.height)
+                        quadraticTo(size.width, size.height, size.width, size.height * 0.78f)
+                        lineTo(size.width, size.height * 0.25f)
+                    }
+                    drawPath(
+                        path = cornerPath,
+                        color = colors.textSecondary.copy(alpha = 0.5f),
+                        style = Stroke(
+                            width = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                    drawLine(
+                        color = colors.textSecondary.copy(alpha = 0.38f),
+                        start = Offset(size.width * 0.45f, size.height * 0.72f),
+                        end = Offset(size.width * 0.72f, size.height * 0.45f),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingHistoryView(
+    historyList: List<CalculationRecord>,
+    numberingSystem: com.calculator.app.data.preferences.NumberingSystem,
+    uiScale: Float,
+    onSelectExpression: (CalculationRecord, Boolean) -> Unit,
+    onDeleteRecord: (CalculationRecord) -> Unit,
+    onClearAll: () -> Unit,
+    onCloseHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalCalculatorColors.current
+    val pad = (10f * uiScale).dp
+
+    Column(modifier = modifier.padding(horizontal = pad, vertical = (4f * uiScale).dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size((18f * uiScale).coerceAtLeast(15f).dp)
+                )
+                Text(
+                    text = "History",
+                    fontSize = (16f * uiScale).coerceAtLeast(14f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (historyList.isNotEmpty()) {
+                    FloatingUtilityIcon(
+                        icon = Icons.Default.Delete,
+                        contentDescription = "Clear history",
+                        tint = MaterialTheme.colorScheme.error,
+                        iconSize = (18f * uiScale).coerceAtLeast(15f).dp,
+                        modifier = Modifier.size(28.dp),
+                        onClick = onClearAll
+                    )
+                }
+                FloatingUtilityIcon(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Close history",
+                    tint = colors.textSecondary,
+                    iconSize = (19f * uiScale).coerceAtLeast(16f).dp,
+                    modifier = Modifier.size(28.dp),
+                    onClick = onCloseHistory
+                )
+            }
+        }
+
+        HorizontalDivider(
+            color = colors.textSecondary.copy(alpha = 0.16f),
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+
+        if (historyList.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No history yet",
+                    fontSize = (14f * uiScale).coerceAtLeast(12f).sp,
+                    color = colors.textSecondary
+                )
+            }
+        } else {
+            val listState = rememberLazyListState()
+            LazyListBoundaryHaptics(listState)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 10.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(historyList, key = { it.id }) { record ->
+                    val expr = remember(record.expression, numberingSystem) {
+                        NumberFormatter.formatExpression(record.expression, numberingSystem).formattedText
+                    }
+                    val res = remember(record.result, numberingSystem) {
+                        NumberFormatter.formatNumber(record.result, numberingSystem)
+                    }
+                    Surface(
+                        color = colors.functionKeyBg.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onSelectExpression(record, false) }
+                            ) {
+                                Text(
+                                    text = expr,
+                                    fontSize = (14f * uiScale).coerceAtLeast(12f).sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "= $res",
+                                    fontSize = (17f * uiScale).coerceAtLeast(14f).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.operatorKeyText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { onSelectExpression(record, true) }
+                                )
+                            }
+                            FloatingUtilityIcon(
+                                icon = Icons.Default.Close,
+                                contentDescription = "Delete",
+                                tint = colors.textSecondary.copy(alpha = 0.6f),
+                                iconSize = 15.dp,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                onDeleteRecord(record)
+                            }
+                        }
                     }
                 }
             }
@@ -825,24 +1005,17 @@ private fun FloatingCalculatorCard(
     }
 }
 
-private fun floatingKeyColors(key: String, colors: CalculatorColors): Pair<Color, Color> = when (key) {
-    "AC" -> colors.clearKeyBg to colors.clearKeyText
-    "=" -> colors.equalsKeyBg to colors.equalsKeyText
-    "÷", "×", "−", "+" -> colors.operatorKeyBg to colors.operatorKeyText
-    "()", "%", "DEL" -> colors.functionKeyBg to colors.functionKeyText
-    else -> colors.numberKeyBg to colors.numberKeyText
-}
-
 @Composable
 private fun FloatingHeaderIcon(
     icon: ImageVector,
     contentDescription: String,
     tint: Color,
+    uiScale: Float,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .size(26.dp)
+            .size((24f * uiScale).coerceIn(20f, 28f).dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -851,28 +1024,23 @@ private fun FloatingHeaderIcon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size((15f * uiScale).coerceIn(13f, 17f).dp)
         )
     }
 }
 
 @Composable
-private fun FloatingKey(
-    label: String,
-    bg: Color,
-    fg: Color,
-    corner: androidx.compose.ui.unit.Dp,
+private fun FloatingUtilityIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    iconSize: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
-    fontSizeSp: Float = 16f,
-    icon: ImageVector? = null,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(corner)
     Box(
         modifier = modifier
-            .height(38.dp)
-            .clip(shape)
-            .background(bg)
+            .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = true),
@@ -880,21 +1048,11 @@ private fun FloatingKey(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = "Backspace",
-                tint = fg,
-                modifier = Modifier.size(17.dp)
-            )
-        } else {
-            Text(
-                text = label,
-                fontSize = fontSizeSp.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = fg,
-                maxLines = 1
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize)
+        )
     }
 }

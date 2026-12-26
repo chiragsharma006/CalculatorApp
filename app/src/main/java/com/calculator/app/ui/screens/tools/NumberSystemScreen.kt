@@ -1,5 +1,7 @@
 package com.calculator.app.ui.screens.tools
 
+import com.calculator.app.ui.components.verticalScrollWithBoundaryHaptics
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -157,7 +159,7 @@ fun NumberSystemScreen(
                     modifier = Modifier
                         .weight(0.46f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithBoundaryHaptics(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     BaseDisplayCard(

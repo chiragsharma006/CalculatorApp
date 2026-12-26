@@ -18,5 +18,6 @@ data class UnitItem(
     val id: String,
     val name: String,
     val symbol: String,
-    val ratioToBase: Double = 1.0 // Ratio where value_in_base = value * ratioToBase
+    val ratioToBase: Double = 1.0, // Ratio where value_in_base = value * ratioToBase
+    val group: String? = null
 )

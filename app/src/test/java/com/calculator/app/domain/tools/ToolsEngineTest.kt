@@ -24,9 +24,11 @@ class ToolsEngineTest {
 
     @Test
     fun testUnitConverterTemperature() {
-        val c = UnitItem("c", "Celsius", "°C", 1.0)
-        val f = UnitItem("f", "Fahrenheit", "°F", 1.0)
+        val c = UnitItem("c", "Degree Celsius", "°C", 1.0)
+        val f = UnitItem("f", "Degree Fahrenheit", "°F", 1.0)
         val k = UnitItem("k", "Kelvin", "K", 1.0)
+        val r = UnitItem("r", "Degree Rankine", "°R", 1.0)
+        val re = UnitItem("re", "Degree Reaumur", "°Re", 1.0)
 
         // 100 C -> 212 F
         val fVal = UnitConverterEngine.convert(100.0, c, f, UnitCategory.TEMPERATURE)
@@ -35,6 +37,76 @@ class ToolsEngineTest {
         // 0 C -> 273.15 K
         val kVal = UnitConverterEngine.convert(0.0, c, k, UnitCategory.TEMPERATURE)
         assertEquals(273.15, kVal, 0.001)
+
+        // 0 C -> 491.67 R, 100 C -> 80 Re
+        assertEquals(491.67, UnitConverterEngine.convert(0.0, c, r, UnitCategory.TEMPERATURE), 0.001)
+        assertEquals(0.0, UnitConverterEngine.convert(491.67, r, c, UnitCategory.TEMPERATURE), 0.001)
+        assertEquals(80.0, UnitConverterEngine.convert(100.0, c, re, UnitCategory.TEMPERATURE), 0.001)
+        assertEquals(100.0, UnitConverterEngine.convert(80.0, re, c, UnitCategory.TEMPERATURE), 0.001)
+    }
+
+    @Test
+    fun testExtendedUnitCategoriesCoverage() {
+        // Length: 1 fathom = 6 ft, 1 furlong = 220 yd
+        val len = UnitConverterEngine.getUnitsForCategory(UnitCategory.LENGTH).associateBy { it.id }
+        assertEquals(6.0, UnitConverterEngine.convert(1.0, len.getValue("fathom"), len.getValue("ft"), UnitCategory.LENGTH), 0.0001)
+        assertEquals(220.0, UnitConverterEngine.convert(1.0, len.getValue("furlong"), len.getValue("yd"), UnitCategory.LENGTH), 0.0001)
+
+        // Area: 1 hectare = 100 are = 10,000 dm² * 100
+        val area = UnitConverterEngine.getUnitsForCategory(UnitCategory.AREA).associateBy { it.id }
+        assertEquals(100.0, UnitConverterEngine.convert(1.0, area.getValue("hectare"), area.getValue("are"), UnitCategory.AREA), 0.0001)
+
+        // Volume: 1 hl = 100 L = 100 dm³, 1 UK gal = 160 UK fl oz
+        val vol = UnitConverterEngine.getUnitsForCategory(UnitCategory.VOLUME).associateBy { it.id }
+        assertEquals(100.0, UnitConverterEngine.convert(1.0, vol.getValue("hl"), vol.getValue("cu_dm"), UnitCategory.VOLUME), 0.0001)
+        assertEquals(160.0, UnitConverterEngine.convert(1.0, vol.getValue("gal_uk"), vol.getValue("fl_oz_uk"), UnitCategory.VOLUME), 0.0001)
+
+        // Weight: 1 quintal = 100 kg, 1 short ton = 2000 lb, 1 lb = 7000 gr
+        val wt = UnitConverterEngine.getUnitsForCategory(UnitCategory.WEIGHT).associateBy { it.id }
+        assertEquals(100.0, UnitConverterEngine.convert(1.0, wt.getValue("q"), wt.getValue("kg"), UnitCategory.WEIGHT), 0.0001)
+        assertEquals(2000.0, UnitConverterEngine.convert(1.0, wt.getValue("short_ton"), wt.getValue("lb"), UnitCategory.WEIGHT), 0.0001)
+        assertEquals(7000.0, UnitConverterEngine.convert(1.0, wt.getValue("lb"), wt.getValue("grain"), UnitCategory.WEIGHT), 0.001)
+
+        // Speed & Pressure & Power sanity checks
+        val spd = UnitConverterEngine.getUnitsForCategory(UnitCategory.SPEED).associateBy { it.id }
+        assertEquals(1000.0, UnitConverterEngine.convert(1.0, spd.getValue("km_s"), spd.getValue("m_s"), UnitCategory.SPEED), 0.0001)
+
+        val prs = UnitConverterEngine.getUnitsForCategory(UnitCategory.PRESSURE).associateBy { it.id }
+        assertEquals(1.0, UnitConverterEngine.convert(1.0, prs.getValue("hpa"), prs.getValue("mbar"), UnitCategory.PRESSURE), 0.0001)
+        assertEquals(1000.0, UnitConverterEngine.convert(1.0, prs.getValue("mpa"), prs.getValue("kpa"), UnitCategory.PRESSURE), 0.0001)
+
+        val pwr = UnitConverterEngine.getUnitsForCategory(UnitCategory.POWER).associateBy { it.id }
+        assertEquals(1.0, UnitConverterEngine.convert(1.0, pwr.getValue("j_s"), pwr.getValue("nm_s"), UnitCategory.POWER), 0.0001)
+
+        // Currencies: 72 world currencies supported, alphabetical order, sensible default USD -> EUR pair
+        val currencies = UnitConverterEngine.getUnitsForCategory(UnitCategory.CURRENCY)
+        assertEquals(72, currencies.size)
+        val (defFrom, defTo) = UnitConverterEngine.defaultUnitIds(UnitCategory.CURRENCY)
+        assertEquals("USD", defFrom)
+        assertEquals("EUR", defTo)
+        val curMap = currencies.associateBy { it.id }
+        listOf("DZD", "KWD", "PKR", "BDT", "NPR", "LKR", "KRW", "VND", "TRY", "ZMW").forEach { code ->
+            assertTrue("Missing currency $code", curMap.containsKey(code))
+        }
+
+        // All categories sorted alphabetically within optional Metric / Imperial groups and have valid default pairs
+        UnitCategory.entries.forEach { cat ->
+            val list = UnitConverterEngine.getUnitsForCategory(cat)
+            if (list.any { it.group != null }) {
+                val metric = list.filter { it.group == UnitConverterEngine.GROUP_METRIC }
+                val imperial = list.filter { it.group == UnitConverterEngine.GROUP_IMPERIAL }
+                assertEquals(list.size, metric.size + imperial.size)
+                assertEquals(metric + imperial, list)
+                assertEquals(metric.map { it.name.lowercase() }.sorted(), metric.map { it.name.lowercase() })
+                assertEquals(imperial.map { it.name.lowercase() }.sorted(), imperial.map { it.name.lowercase() })
+            } else {
+                val names = list.map { it.name.lowercase() }
+                assertEquals("Category $cat not sorted alphabetically", names.sorted(), names)
+            }
+            val (fromId, toId) = UnitConverterEngine.defaultUnitIds(cat)
+            assertTrue("Missing default fromId=$fromId in $cat", list.any { it.id == fromId })
+            assertTrue("Missing default toId=$toId in $cat", list.any { it.id == toId })
+        }
     }
 
     @Test

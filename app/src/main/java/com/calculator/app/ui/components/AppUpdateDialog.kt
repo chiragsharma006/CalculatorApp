@@ -90,7 +90,7 @@ fun AppUpdateDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 220.dp)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScrollWithBoundaryHaptics()
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {

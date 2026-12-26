@@ -1,5 +1,8 @@
 package com.calculator.app.ui.screens.tools
 
+import com.calculator.app.ui.components.rememberHapticLazyListState
+import com.calculator.app.ui.components.verticalScrollWithBoundaryHaptics
+
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.res.Configuration
@@ -176,7 +179,7 @@ fun DateCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.45f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             DatePickersCard(
@@ -203,7 +206,7 @@ fun DateCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.55f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             DateDifferenceResultSection(diffResult)
@@ -211,6 +214,7 @@ fun DateCalculatorScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = rememberHapticLazyListState(),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
@@ -250,7 +254,7 @@ fun DateCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.48f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             DateAddSubtractInputCard(
@@ -280,7 +284,7 @@ fun DateCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.52f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             DateAddSubtractResultSection(addSubtractResult, dateFormatter)
@@ -288,6 +292,7 @@ fun DateCalculatorScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = rememberHapticLazyListState(),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
@@ -1062,7 +1067,7 @@ fun TimeCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.45f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             TimePickersCard(
@@ -1091,7 +1096,7 @@ fun TimeCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.55f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             TimeDifferenceResultSection(diffResult)
@@ -1099,6 +1104,7 @@ fun TimeCalculatorScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = rememberHapticLazyListState(),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),
@@ -1140,7 +1146,7 @@ fun TimeCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.48f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             TimeAddSubtractInputCard(
@@ -1168,7 +1174,7 @@ fun TimeCalculatorScreen(
                             modifier = Modifier
                                 .weight(0.52f)
                                 .fillMaxHeight()
-                                .verticalScroll(rememberScrollState()),
+                                .verticalScrollWithBoundaryHaptics(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             TimeAddSubtractResultSection(addSubtractResult, timeFormatter)
@@ -1176,6 +1182,7 @@ fun TimeCalculatorScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = rememberHapticLazyListState(),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp),

@@ -2,6 +2,7 @@ package com.calculator.app.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.calculator.app.domain.tools.UnitConverterEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -32,28 +33,8 @@ class CurrencyRateRepository(private val context: Context) {
         private const val KEY_LAST_TIME_TEXT = "last_updated_time_text"
         private const val KEY_RATES_PREFIX = "rate_"
 
-        val SUPPORTED_CURRENCIES = listOf(
-            "USD", "EUR", "GBP", "INR", "JPY", "CAD", "AUD", "CHF", "CNY", "AED", "SGD", "SAR", "NZD", "ZAR", "BRL"
-        )
-
-        // Baseline reference rates if completely offline on first launch
-        val DEFAULT_RATES = mapOf(
-            "USD" to 1.0,
-            "EUR" to 0.894,
-            "GBP" to 0.749,
-            "INR" to 95.27,
-            "JPY" to 155.20,
-            "CAD" to 1.37,
-            "AUD" to 1.52,
-            "CHF" to 0.91,
-            "CNY" to 7.24,
-            "AED" to 3.67,
-            "SGD" to 1.35,
-            "SAR" to 3.75,
-            "NZD" to 1.68,
-            "ZAR" to 18.25,
-            "BRL" to 5.45
-        )
+        val DEFAULT_RATES = UnitConverterEngine.DEFAULT_CURRENCY_RATES
+        val SUPPORTED_CURRENCIES = DEFAULT_RATES.keys.toList()
 
         private const val PRIMARY_API_URL = "https://open.er-api.com/v6/latest/USD"
         private const val FALLBACK_API_URL = "https://api.exchangerate-api.com/v4/latest/USD"
@@ -86,8 +67,9 @@ class CurrencyRateRepository(private val context: Context) {
         val today = LocalDate.now().toString()
         val lastDate = prefs.getString(KEY_LAST_DATE, null)
 
-        // If not force refresh and already fetched today, return cache instantly
-        if (!forceRefresh && lastDate == today) {
+        // If not force refresh, fetched today, and all supported currencies are cached, return cache instantly
+        val allCached = SUPPORTED_CURRENCIES.all { prefs.contains(KEY_RATES_PREFIX + it) }
+        if (!forceRefresh && lastDate == today && allCached) {
             val cached = getCachedState()
             return@withContext cached.copy(isLive = true)
         }

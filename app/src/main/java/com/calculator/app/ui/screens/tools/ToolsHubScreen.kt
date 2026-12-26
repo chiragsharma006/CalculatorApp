@@ -1,5 +1,7 @@
 package com.calculator.app.ui.screens.tools
 
+import com.calculator.app.ui.components.rememberHapticLazyListState
+
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -259,6 +261,7 @@ fun ToolsHubContent(
             val sections = remember { listOf("Unit Converters", "Finance & Tax", "Date & Time", "Health & Utilities", "Programmer") }
 
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.fillMaxSize()
             ) {

@@ -1,5 +1,8 @@
 package com.calculator.app.ui.screens.tools
 
+import com.calculator.app.ui.components.rememberHapticLazyListState
+import com.calculator.app.ui.components.verticalScrollWithBoundaryHaptics
+
 import android.app.DatePickerDialog
 import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
@@ -134,7 +137,7 @@ fun BmiScreen(
                     modifier = Modifier
                         .weight(0.48f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithBoundaryHaptics(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     BmiUnitToggle(isMetric = isMetric, onToggle = { isMetric = it })
@@ -160,13 +163,14 @@ fun BmiScreen(
                     modifier = Modifier
                         .weight(0.52f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     BmiResultCard(bmiResult = bmiResult, isMetric = isMetric, categoryColor = categoryColor)
                 }
             }
         } else {
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -494,7 +498,7 @@ fun AgeScreen(
                     modifier = Modifier
                         .weight(0.44f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     BirthDatePickerCard(
                         birthDate = birthDate,
@@ -511,7 +515,7 @@ fun AgeScreen(
                     modifier = Modifier
                         .weight(0.56f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithBoundaryHaptics(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (ageResult != null) {
@@ -523,6 +527,7 @@ fun AgeScreen(
             }
         } else {
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

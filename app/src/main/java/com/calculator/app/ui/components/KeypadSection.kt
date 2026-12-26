@@ -233,9 +233,13 @@ private fun TrigonometryDropdownButton(
     compactLabel: Boolean,
     useCapsuleStyle: Boolean,
     colors: CalculatorColors,
-    onAction: (CalculatorAction) -> Unit
+    onAction: (CalculatorAction) -> Unit,
+    fontScale: Float = 1f,
+    externalExpanded: Boolean? = null,
+    onExternalToggle: (() -> Unit)? = null
 ) {
-    var isExpanded by remember { mutableStateOf(false) }
+    var localExpanded by remember { mutableStateOf(false) }
+    val isExpanded = externalExpanded ?: localExpanded
     val chevronRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
@@ -243,8 +247,8 @@ private fun TrigonometryDropdownButton(
     )
 
     LaunchedEffect(enabled) {
-        if (!enabled && isExpanded) {
-            isExpanded = false
+        if (!enabled && localExpanded) {
+            localExpanded = false
         }
     }
 
@@ -273,7 +277,13 @@ private fun TrigonometryDropdownButton(
                         Modifier.clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(bounded = true)
-                        ) { isExpanded = !isExpanded }
+                        ) {
+                            if (onExternalToggle != null) {
+                                onExternalToggle()
+                            } else {
+                                localExpanded = !localExpanded
+                            }
+                        }
                     } else {
                         Modifier
                     }
@@ -285,13 +295,13 @@ private fun TrigonometryDropdownButton(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = if (compactLabel) 6.dp else 10.dp),
+                    .padding(horizontal = ((if (compactLabel) 6f else 10f) * fontScale).dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
                 // Crisp right-triangle icon (standard Trigonometry symbol)
                 Canvas(
-                    modifier = Modifier.size(if (compactLabel) 13.dp else 15.dp)
+                    modifier = Modifier.size(((if (compactLabel) 13f else 15f) * fontScale).dp)
                 ) {
                     val path = Path().apply {
                         moveTo(size.width * 0.12f, size.height * 0.88f)
@@ -310,39 +320,39 @@ private fun TrigonometryDropdownButton(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(if (compactLabel) 5.dp else 7.dp))
+                Spacer(modifier = Modifier.width(((if (compactLabel) 5f else 7f) * fontScale).dp))
 
                 Text(
                     text = if (compactLabel) "Trig" else "Trigonometry",
                     color = fgColor,
-                    fontSize = if (compactLabel) 13.sp else 14.sp,
+                    fontSize = ((if (compactLabel) 13f else 14f) * fontScale).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.width(3.dp))
+                Spacer(modifier = Modifier.width((3f * fontScale).dp))
 
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Open Trigonometry Menu",
                     tint = fgColor,
                     modifier = Modifier
-                        .size(if (compactLabel) 16.dp else 18.dp)
+                        .size(((if (compactLabel) 16f else 18f) * fontScale).dp)
                         .graphicsLayer { rotationZ = chevronRotationState.value }
                 )
             }
         }
 
-        if (enabled || isExpanded) {
+        if (externalExpanded == null && (enabled || localExpanded)) {
             val dropdownColors = colors.dropdownColors()
             val menuShapeCorner = if (useCapsuleStyle) 22.dp else 16.dp
             val menuBtnCorner = if (useCapsuleStyle) 21.dp else 10.dp
 
             DropdownMenu(
-                expanded = isExpanded,
-                onDismissRequest = { isExpanded = false },
+                expanded = localExpanded,
+                onDismissRequest = { localExpanded = false },
                 offset = DpOffset(0.dp, 8.dp),
                 shape = RoundedCornerShape(menuShapeCorner),
                 containerColor = dropdownColors.containerBg,
@@ -351,80 +361,107 @@ private fun TrigonometryDropdownButton(
                 border = BorderStroke(1.dp, dropdownColors.borderColor),
                 modifier = Modifier.width(272.dp)
             ) {
-            // 2 rows x 4 columns:
-            // Row 1: [2nd], [sin], [cos], [tan]
-            // Row 2: [hyp], [csc], [sec], [cot]
-            val menuTrigFont = trigFontSize(isInvMode, isHypMode, normalSp = 14.5f, oneModSp = 12.5f, bothModSp = 11f)
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Row 1: [2nd], [sin], [cos], [tan]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CalculatorButton(
-                        modifier = Modifier.weight(1f).height(42.dp),
-                        text = "2nd",
-                        backgroundColor = if (isInvMode) colors.equalsKeyBg else dropdownColors.itemBg,
-                        contentColor = if (isInvMode) colors.equalsKeyText else colors.textPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        shapeCornerRadius = menuBtnCorner,
-                        onClick = { onAction(CalculatorAction.ToggleInvMode) }
-                    )
-                    listOf("sin", "cos", "tan").forEach { base ->
-                        val label = trigLabel(base, isInvMode, isHypMode)
-                        CalculatorButton(
-                            modifier = Modifier.weight(1f).height(42.dp),
-                            text = label,
-                            backgroundColor = dropdownColors.itemBg,
-                            contentColor = colors.textPrimary,
-                            fontSize = menuTrigFont,
-                            fontWeight = FontWeight.SemiBold,
-                            shapeCornerRadius = menuBtnCorner,
-                            onClick = {
-                                isExpanded = false
-                                onAction(CalculatorAction.ScientificFunction("$label("))
-                            }
-                        )
-                    }
-                }
-
-                // Row 2: [hyp], [csc], [sec], [cot]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CalculatorButton(
-                        modifier = Modifier.weight(1f).height(42.dp),
-                        text = "hyp",
-                        backgroundColor = if (isHypMode) colors.equalsKeyBg else dropdownColors.itemBg,
-                        contentColor = if (isHypMode) colors.equalsKeyText else colors.textPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        shapeCornerRadius = menuBtnCorner,
-                        onClick = { onAction(CalculatorAction.ToggleHypMode) }
-                    )
-                    listOf("csc", "sec", "cot").forEach { base ->
-                        val label = trigLabel(base, isInvMode, isHypMode)
-                        CalculatorButton(
-                            modifier = Modifier.weight(1f).height(42.dp),
-                            text = label,
-                            backgroundColor = dropdownColors.itemBg,
-                            contentColor = colors.textPrimary,
-                            fontSize = menuTrigFont,
-                            fontWeight = FontWeight.SemiBold,
-                            shapeCornerRadius = menuBtnCorner,
-                            onClick = {
-                                isExpanded = false
-                                onAction(CalculatorAction.ScientificFunction("$label("))
-                            }
-                        )
-                    }
-                }
+                TrigonometryGridContent(
+                    isInvMode = isInvMode,
+                    isHypMode = isHypMode,
+                    menuBtnCorner = menuBtnCorner,
+                    buttonHeight = 42.dp,
+                    fontScale = 1f,
+                    colors = colors,
+                    onAction = onAction,
+                    onCloseMenu = { localExpanded = false }
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun TrigonometryGridContent(
+    isInvMode: Boolean,
+    isHypMode: Boolean,
+    menuBtnCorner: Dp,
+    buttonHeight: Dp,
+    fontScale: Float,
+    colors: CalculatorColors,
+    onAction: (CalculatorAction) -> Unit,
+    onCloseMenu: () -> Unit
+) {
+    val dropdownColors = colors.dropdownColors()
+    // 2 rows x 4 columns:
+    // Row 1: [2nd], [sin], [cos], [tan]
+    // Row 2: [hyp], [csc], [sec], [cot]
+    val menuTrigFont = (trigFontSize(isInvMode, isHypMode, normalSp = 14.5f, oneModSp = 12.5f, bothModSp = 11f).value * fontScale).sp
+    val padH = (10f * fontScale).dp
+    val padV = (6f * fontScale).dp
+    val gap = (6f * fontScale).dp
+    Column(
+        modifier = Modifier.padding(horizontal = padH, vertical = padV),
+        verticalArrangement = Arrangement.spacedBy(gap)
+    ) {
+        // Row 1: [2nd], [sin], [cos], [tan]
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            CalculatorButton(
+                modifier = Modifier.weight(1f).height(buttonHeight),
+                text = "2nd",
+                backgroundColor = if (isInvMode) colors.equalsKeyBg else dropdownColors.itemBg,
+                contentColor = if (isInvMode) colors.equalsKeyText else colors.textPrimary,
+                fontSize = (13.5f * fontScale).sp,
+                fontWeight = FontWeight.Bold,
+                shapeCornerRadius = menuBtnCorner,
+                onClick = { onAction(CalculatorAction.ToggleInvMode) }
+            )
+            listOf("sin", "cos", "tan").forEach { base ->
+                val label = trigLabel(base, isInvMode, isHypMode)
+                CalculatorButton(
+                    modifier = Modifier.weight(1f).height(buttonHeight),
+                    text = label,
+                    backgroundColor = dropdownColors.itemBg,
+                    contentColor = colors.textPrimary,
+                    fontSize = menuTrigFont,
+                    fontWeight = FontWeight.SemiBold,
+                    shapeCornerRadius = menuBtnCorner,
+                    onClick = {
+                        onCloseMenu()
+                        onAction(CalculatorAction.ScientificFunction("$label("))
+                    }
+                )
+            }
+        }
+
+        // Row 2: [hyp], [csc], [sec], [cot]
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            CalculatorButton(
+                modifier = Modifier.weight(1f).height(buttonHeight),
+                text = "hyp",
+                backgroundColor = if (isHypMode) colors.equalsKeyBg else dropdownColors.itemBg,
+                contentColor = if (isHypMode) colors.equalsKeyText else colors.textPrimary,
+                fontSize = (13.5f * fontScale).sp,
+                fontWeight = FontWeight.Bold,
+                shapeCornerRadius = menuBtnCorner,
+                onClick = { onAction(CalculatorAction.ToggleHypMode) }
+            )
+            listOf("csc", "sec", "cot").forEach { base ->
+                val label = trigLabel(base, isInvMode, isHypMode)
+                CalculatorButton(
+                    modifier = Modifier.weight(1f).height(buttonHeight),
+                    text = label,
+                    backgroundColor = dropdownColors.itemBg,
+                    contentColor = colors.textPrimary,
+                    fontSize = menuTrigFont,
+                    fontWeight = FontWeight.SemiBold,
+                    shapeCornerRadius = menuBtnCorner,
+                    onClick = {
+                        onCloseMenu()
+                        onAction(CalculatorAction.ScientificFunction("$label("))
+                    }
+                )
             }
         }
     }
@@ -439,7 +476,11 @@ fun KeypadSection(
     isHypMode: Boolean = false,
     modeSwitchCount: Int = 0,
     modifier: Modifier = Modifier,
-    isLandscape: Boolean = false
+    isLandscape: Boolean = false,
+    availableKeypadHeight: Dp? = null,
+    fontScale: Float = 1f,
+    horizontalPaddingOverride: Dp? = null,
+    useInlineTrigMenu: Boolean = false
 ) {
     val colors = LocalCalculatorColors.current
     val configuration = LocalConfiguration.current
@@ -688,34 +729,46 @@ fun KeypadSection(
         // PORTRAIT KEYPAD: Standard (4x5) <-> Scientific (5x7)
         // Standard keys smoothly resize & glide into Scientific Cols 1..4 Rows 2..6
         // ==========================================
-        val sciRowSpacing = if (screenHeightDp < 680) 4.dp else 5.dp
-        val sciColSpacing = 4.dp
-        val stdRowSpacing = 10.dp
-        val stdColSpacing = 10.dp
+        val sciRowSpacing = if (availableKeypadHeight != null) (4f * fontScale).dp.coerceAtLeast(2.5.dp) else if (screenHeightDp < 680) 4.dp else 5.dp
+        val sciColSpacing = if (availableKeypadHeight != null) (4f * fontScale).dp.coerceAtLeast(2.5.dp) else 4.dp
+        val stdRowSpacing = if (availableKeypadHeight != null) (7f * fontScale).dp.coerceAtLeast(4.dp) else 10.dp
+        val stdColSpacing = if (availableKeypadHeight != null) (7f * fontScale).dp.coerceAtLeast(4.dp) else 10.dp
 
-        val sciUtilityHeight = when {
-            screenHeightDp < 620 -> 32.dp
-            screenHeightDp < 680 -> 35.dp
-            else -> 38.dp
+        val sciUtilityHeight = if (availableKeypadHeight != null) {
+            (availableKeypadHeight * 0.115f).coerceIn(22.dp, 38.dp)
+        } else {
+            when {
+                screenHeightDp < 620 -> 32.dp
+                screenHeightDp < 680 -> 35.dp
+                else -> 38.dp
+            }
         }
-        val sciKeypadHeight = when {
+        val sciKeypadHeight = availableKeypadHeight ?: when {
             screenHeightDp < 620 -> 334.dp
             screenHeightDp < 680 -> 366.dp
             screenHeightDp < 760 -> 398.dp
             else -> 428.dp
         }
-        val stdKeypadHeight = when {
+        val stdKeypadHeight = availableKeypadHeight ?: when {
             screenHeightDp < 620 -> 330.dp
             screenHeightDp < 680 -> 360.dp
             screenHeightDp < 760 -> 390.dp
             else -> 420.dp
         }
+        val keypadHPadding = horizontalPaddingOverride ?: 10.dp
 
         val density = LocalDensity.current
         val stdKeypadHeightPx = with(density) { stdKeypadHeight.toPx() }
         val sciKeypadHeightPx = with(density) { sciKeypadHeight.toPx() }
         val sciMainButtonHeight = (sciKeypadHeight - 4.dp - sciUtilityHeight * 2 - sciRowSpacing * 6) / 5
         val stdButtonHeight = (stdKeypadHeight - 4.dp - stdRowSpacing * 4) / 5
+
+        var isInlineTrigExpanded by remember { mutableStateOf(false) }
+        LaunchedEffect(isScientificMode, useInlineTrigMenu) {
+            if (!isScientificMode || !useInlineTrigMenu) {
+                isInlineTrigExpanded = false
+            }
+        }
 
         // Outer box animates height on the layout pass only while BoxWithConstraints receives a fixed
         // height (sciKeypadHeight), preventing SubcomposeLayout re-subcomposition on morph frames.
@@ -737,7 +790,7 @@ fun KeypadSection(
                     .fillMaxWidth()
                     .wrapContentHeight(align = Alignment.Top, unbounded = true)
                     .height(sciKeypadHeight)
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
+                    .padding(horizontal = keypadHPadding, vertical = 2.dp)
             ) {
                 val totalWidth = maxWidth
                 val sciColWidth = (totalWidth - sciColSpacing * 4) / 5
@@ -748,7 +801,7 @@ fun KeypadSection(
                     y = (stdButtonHeight + stdRowSpacing) * row,
                     width = stdColWidth,
                     height = stdButtonHeight,
-                    cornerRadius = if (useCapsuleStyle) minOf(stdColWidth, stdButtonHeight) / 2 else 16.dp
+                    cornerRadius = if (useCapsuleStyle) minOf(stdColWidth, stdButtonHeight) / 2 else (16f * fontScale).dp.coerceAtLeast(8.dp)
                 )
 
                 fun sciCell(row: Int, col: Int, spanCols: Int = 1): KeyFrame {
@@ -760,7 +813,8 @@ fun KeypadSection(
                         (sciUtilityHeight + sciRowSpacing) * 2 + (sciMainButtonHeight + sciRowSpacing) * (row - 2)
                     }
                     val h = if (row < 2) sciUtilityHeight else sciMainButtonHeight
-                    val r = if (useCapsuleStyle) minOf(w, h) / 2 else if (row < 2) 10.dp else 11.dp
+                    val baseCorner = (if (row < 2) 10f else 11f) * fontScale
+                    val r = if (useCapsuleStyle) minOf(w, h) / 2 else baseCorner.dp.coerceAtLeast(6.dp)
                     return KeyFrame(x, y, w, h, r)
                 }
 
@@ -773,6 +827,7 @@ fun KeypadSection(
                     colors = colors,
                     useCapsuleStyle = useCapsuleStyle,
                     enabled = isScientificMode,
+                    fontSizeSp = 13.5f * fontScale,
                     modifier = Modifier
                         .offset(x = angleFrame.x, y = angleFrame.y)
                         .size(width = angleFrame.width, height = angleFrame.height)
@@ -791,7 +846,7 @@ fun KeypadSection(
                     text = "2nd",
                     backgroundColor = if (isInvMode) colors.operatorKeyBg else colors.functionKeyBg,
                     contentColor = if (isInvMode) colors.operatorKeyText else colors.functionKeyText,
-                    fontSizeSp = 14f,
+                    fontSizeSp = 14f * fontScale,
                     fontWeight = FontWeight.Bold,
                     onClick = { onAction(CalculatorAction.ToggleInvMode) }
                 )
@@ -802,7 +857,7 @@ fun KeypadSection(
                     text = if (isInvMode) "eˣ" else "ln",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
-                    fontSizeSp = if (isInvMode) 14.5f else 15.5f,
+                    fontSizeSp = (if (isInvMode) 14.5f else 15.5f) * fontScale,
                     onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "e^(" else "ln(")) }
                 )
                 ZoomingKeyButton(
@@ -812,7 +867,7 @@ fun KeypadSection(
                     text = if (isInvMode) "logₓy" else "log",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
-                    fontSizeSp = if (isInvMode) 13f else 15f,
+                    fontSizeSp = (if (isInvMode) 13f else 15f) * fontScale,
                     onClick = { if (isInvMode) onAction(CalculatorAction.LogBaseY) else onAction(CalculatorAction.ScientificFunction("log(")) }
                 )
 
@@ -823,10 +878,13 @@ fun KeypadSection(
                     enabled = isScientificMode,
                     isInvMode = isInvMode,
                     isHypMode = isHypMode,
-                    compactLabel = false,
+                    compactLabel = fontScale < 0.85f,
                     useCapsuleStyle = useCapsuleStyle,
                     colors = colors,
-                    onAction = onAction
+                    onAction = onAction,
+                    fontScale = fontScale,
+                    externalExpanded = if (useInlineTrigMenu) isInlineTrigExpanded else null,
+                    onExternalToggle = if (useInlineTrigMenu) { { isInlineTrigExpanded = !isInlineTrigExpanded } } else null
                 )
                 ZoomingKeyButton(
                     frame = sciCell(1, 3),
@@ -835,7 +893,7 @@ fun KeypadSection(
                     text = if (isInvMode) "2ˣ" else "10ˣ",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
-                    fontSizeSp = 14.5f,
+                    fontSizeSp = 14.5f * fontScale,
                     onClick = { onAction(CalculatorAction.ScientificFunction(if (isInvMode) "2^(" else "10^(")) }
                 )
                 ZoomingKeyButton(
@@ -845,40 +903,79 @@ fun KeypadSection(
                     text = if (isInvMode) "ˣ√y" else "xʸ",
                     backgroundColor = colors.functionKeyBg,
                     contentColor = colors.functionKeyText,
-                    fontSizeSp = if (isInvMode) 14.5f else 15.5f,
+                    fontSizeSp = (if (isInvMode) 14.5f else 15.5f) * fontScale,
                     onClick = { if (isInvMode) onAction(CalculatorAction.YthRoot) else onAction(CalculatorAction.Operator("^")) }
                 )
 
                 // Col 0 of Rows 2..6: e, √/³√, x²/x³, π, !/|x|
-                ZoomingKeyButton(sciCell(2, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantE) }, text = "e", fontSizeSp = 22f)
-                ZoomingKeyButton(sciCell(3, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }, text = if (isInvMode) "³√" else "√", fontSizeSp = 21f)
-                ZoomingKeyButton(sciCell(4, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }, text = if (isInvMode) "x³" else "x²", fontSizeSp = 19f)
-                ZoomingKeyButton(sciCell(5, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantPi) }, text = "π", fontSizeSp = 22f)
-                ZoomingKeyButton(sciCell(6, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }, text = if (isInvMode) "|x|" else "!", fontSizeSp = if (isInvMode) 16f else 23f)
+                ZoomingKeyButton(sciCell(2, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantE) }, text = "e", fontSizeSp = 22f * fontScale)
+                ZoomingKeyButton(sciCell(3, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.CubeRoot) else onAction(CalculatorAction.SquareRoot) }, text = if (isInvMode) "³√" else "√", fontSizeSp = 21f * fontScale)
+                ZoomingKeyButton(sciCell(4, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.PowerCube) else onAction(CalculatorAction.Square) }, text = if (isInvMode) "x³" else "x²", fontSizeSp = 19f * fontScale)
+                ZoomingKeyButton(sciCell(5, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ConstantPi) }, text = "π", fontSizeSp = 22f * fontScale)
+                ZoomingKeyButton(sciCell(6, 0), morphProgressState, isScientificMode, colors.functionKeyBg, colors.functionKeyText, { if (isInvMode) onAction(CalculatorAction.ScientificFunction("abs(")) else onAction(CalculatorAction.Factorial) }, text = if (isInvMode) "|x|" else "!", fontSizeSp = (if (isInvMode) 16f else 23f) * fontScale)
 
                 // 2. Shared 4x5 Standard buttons smoothly resize & glide into Scientific Cols 1..4, Rows 2..6
-                MorphingKeyButton(stdCell(0, 0), sciCell(2, 1), morphProgressState, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 28f, sciFontSp = 25f, fontWeight = FontWeight.Bold)
-                MorphingKeyButton(stdCell(0, 1), sciCell(2, 2), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 30f, sciFontSp = 26f)
-                MorphingKeyButton(stdCell(0, 2), sciCell(2, 3), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 30f, sciFontSp = 26f)
+                MorphingKeyButton(stdCell(0, 0), sciCell(2, 1), morphProgressState, colors.clearKeyBg, colors.clearKeyText, { onAction(CalculatorAction.ClearAll) }, text = "AC", stdFontSp = 28f * fontScale, sciFontSp = 25f * fontScale, fontWeight = FontWeight.Bold)
+                MorphingKeyButton(stdCell(0, 1), sciCell(2, 2), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisOpen) }, text = "(", stdFontSp = 30f * fontScale, sciFontSp = 26f * fontScale)
+                MorphingKeyButton(stdCell(0, 2), sciCell(2, 3), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.ParenthesisClose) }, text = ")", stdFontSp = 30f * fontScale, sciFontSp = 26f * fontScale)
 
                 ops.forEachIndexed { r, op ->
-                    MorphingKeyButton(stdCell(r, 3), sciCell(r + 2, 4), morphProgressState, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 34f, sciFontSp = 30f, fontWeight = FontWeight.Medium)
+                    MorphingKeyButton(stdCell(r, 3), sciCell(r + 2, 4), morphProgressState, colors.operatorKeyBg, colors.operatorKeyText, { onAction(CalculatorAction.Operator(op)) }, text = op, stdFontSp = 34f * fontScale, sciFontSp = 30f * fontScale, fontWeight = FontWeight.Medium)
                 }
 
                 row789.forEachIndexed { idx, d ->
-                    MorphingKeyButton(stdCell(1, idx), sciCell(3, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+                    MorphingKeyButton(stdCell(1, idx), sciCell(3, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f * fontScale, sciFontSp = 29.5f * fontScale)
                 }
                 row456.forEachIndexed { idx, d ->
-                    MorphingKeyButton(stdCell(2, idx), sciCell(4, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+                    MorphingKeyButton(stdCell(2, idx), sciCell(4, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f * fontScale, sciFontSp = 29.5f * fontScale)
                 }
                 row123.forEachIndexed { idx, d ->
-                    MorphingKeyButton(stdCell(3, idx), sciCell(5, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f, sciFontSp = 29.5f)
+                    MorphingKeyButton(stdCell(3, idx), sciCell(5, 1 + idx), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number(d)) }, text = d, stdFontSp = 32f * fontScale, sciFontSp = 29.5f * fontScale)
                 }
 
-                MorphingKeyButton(stdCell(4, 0), sciCell(6, 1), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 32f, sciFontSp = 29.5f)
-                MorphingKeyButton(stdCell(4, 1), sciCell(6, 2), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 34f, sciFontSp = 32f, fontWeight = FontWeight.Bold)
-                MorphingKeyButton(stdCell(4, 2), sciCell(6, 3), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 30f, sciFontSp = 26f)
-                MorphingKeyButton(stdCell(4, 3), sciCell(6, 4), morphProgressState, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 35f, sciFontSp = 33f, fontWeight = FontWeight.Bold)
+                MorphingKeyButton(stdCell(4, 0), sciCell(6, 1), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Number("0")) }, text = "0", stdFontSp = 32f * fontScale, sciFontSp = 29.5f * fontScale)
+                MorphingKeyButton(stdCell(4, 1), sciCell(6, 2), morphProgressState, colors.numberKeyBg, colors.numberKeyText, { onAction(CalculatorAction.Decimal) }, text = ".", stdFontSp = 34f * fontScale, sciFontSp = 32f * fontScale, fontWeight = FontWeight.Bold)
+                MorphingKeyButton(stdCell(4, 2), sciCell(6, 3), morphProgressState, colors.functionKeyBg, colors.functionKeyText, { onAction(CalculatorAction.Percentage) }, text = "%", stdFontSp = 30f * fontScale, sciFontSp = 26f * fontScale)
+                MorphingKeyButton(stdCell(4, 3), sciCell(6, 4), morphProgressState, colors.equalsKeyBg, colors.equalsKeyText, { onAction(CalculatorAction.Calculate) }, text = "=", stdFontSp = 35f * fontScale, sciFontSp = 33f * fontScale, fontWeight = FontWeight.Bold)
+
+                if (useInlineTrigMenu && isInlineTrigExpanded && isScientificMode) {
+                    val dropdownColors = colors.dropdownColors()
+                    val menuShapeCorner = if (useCapsuleStyle) (20f * fontScale).dp else (14f * fontScale).dp
+                    val menuBtnCorner = if (useCapsuleStyle) (18f * fontScale).dp else (9f * fontScale).dp
+                    val trigMenuTopY = (sciUtilityHeight + sciRowSpacing) * 2 + 4.dp
+                    val menuWidth = minOf(totalWidth, (272f * fontScale).dp)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { isInlineTrigExpanded = false }
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(menuShapeCorner),
+                        color = dropdownColors.containerBg,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 14.dp,
+                        border = BorderStroke(1.dp, dropdownColors.borderColor),
+                        modifier = Modifier
+                            .offset(x = 0.dp, y = trigMenuTopY)
+                            .width(menuWidth)
+                    ) {
+                        TrigonometryGridContent(
+                            isInvMode = isInvMode,
+                            isHypMode = isHypMode,
+                            menuBtnCorner = menuBtnCorner,
+                            buttonHeight = sciUtilityHeight.coerceIn(28.dp, 42.dp),
+                            fontScale = fontScale,
+                            colors = colors,
+                            onAction = onAction,
+                            onCloseMenu = { isInlineTrigExpanded = false }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1002,7 +1099,8 @@ fun AngleModeToggleSwitch(
     colors: CalculatorColors,
     modifier: Modifier = Modifier,
     useCapsuleStyle: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    fontSizeSp: Float = 13.5f
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1169,7 +1267,7 @@ fun AngleModeToggleSwitch(
                         Text(
                             text = label,
                             color = colors.textSecondary,
-                            fontSize = 13.5.sp,
+                            fontSize = fontSizeSp.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.graphicsLayer {
                                 val active = (1f - abs(pillPosition.value.coerceIn(0f, 1f) - index)).coerceIn(0f, 1f)
@@ -1182,7 +1280,7 @@ fun AngleModeToggleSwitch(
                         Text(
                             text = label,
                             color = colors.operatorKeyText,
-                            fontSize = 13.5.sp,
+                            fontSize = fontSizeSp.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.graphicsLayer {
                                 val active = (1f - abs(pillPosition.value.coerceIn(0f, 1f) - index)).coerceIn(0f, 1f)

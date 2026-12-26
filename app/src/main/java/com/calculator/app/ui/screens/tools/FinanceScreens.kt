@@ -1,5 +1,8 @@
 package com.calculator.app.ui.screens.tools
 
+import com.calculator.app.ui.components.rememberHapticLazyListState
+import com.calculator.app.ui.components.verticalScrollWithBoundaryHaptics
+
 import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -121,7 +124,7 @@ fun LoanEmiScreen(
                     modifier = Modifier
                         .weight(0.48f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithBoundaryHaptics(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LoanEmiInputCard(
@@ -145,13 +148,14 @@ fun LoanEmiScreen(
                     modifier = Modifier
                         .weight(0.52f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     LoanEmiResultCard(result = result, principal = principal, isLandscape = true)
                 }
             }
         } else {
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -440,7 +444,7 @@ fun InvestmentSipScreen(
                     modifier = Modifier
                         .weight(0.48f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithBoundaryHaptics(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SipModeSelector(isSipMode = isSipMode, onToggle = { isSipMode = it }, isLandscape = true)
@@ -466,13 +470,14 @@ fun InvestmentSipScreen(
                     modifier = Modifier
                         .weight(0.52f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     SipResultCard(result = result, isLandscape = true)
                 }
             }
         } else {
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -899,7 +904,7 @@ fun GstCalculatorScreen(
                     modifier = Modifier
                         .weight(0.48f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScrollWithBoundaryHaptics(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     GstModeToggle(isAddGst = isAddGst, onToggle = { isAddGst = it })
@@ -920,13 +925,14 @@ fun GstCalculatorScreen(
                     modifier = Modifier
                         .weight(0.52f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     GstResultCard(result = result, isAddGst = isAddGst, gstRateStr = gstRateStr)
                 }
             }
         } else {
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -1421,7 +1427,7 @@ fun DiscountCalculatorScreen(
                     modifier = Modifier
                         .weight(0.48f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     DiscountInputCard(
                         originalPriceStr = originalPriceStr,
@@ -1442,13 +1448,14 @@ fun DiscountCalculatorScreen(
                     modifier = Modifier
                         .weight(0.52f)
                         .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScrollWithBoundaryHaptics()
                 ) {
                     DiscountResultCard(result = result, isLandscape = true)
                 }
             }
         } else {
             LazyColumn(
+                state = rememberHapticLazyListState(),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)

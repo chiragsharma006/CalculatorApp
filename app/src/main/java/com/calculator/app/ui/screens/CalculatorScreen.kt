@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -72,6 +71,7 @@ import com.calculator.app.ui.components.AppUpdateDialog
 import com.calculator.app.ui.components.CalculatorButton
 import com.calculator.app.ui.components.ClipboardHelper
 import com.calculator.app.ui.components.DisplaySection
+import com.calculator.app.ui.components.FloatingPermissionDialog
 import com.calculator.app.ui.components.HistoryBottomSheet
 import com.calculator.app.ui.components.KeypadSection
 import com.calculator.app.ui.components.NumberFormatDialog
@@ -174,11 +174,27 @@ fun CalculatorScreen(
         (context as? Activity)?.moveTaskToBack(true)
     }
 
+    var showFloatingPermissionDialog by remember { mutableStateOf(false) }
+
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         if (FloatingCalculatorService.canDrawOverlays(context)) {
+            showFloatingPermissionDialog = false
             startFloatingWindow()
+        } else {
+            showFloatingPermissionDialog = true
+        }
+    }
+
+    val appDetailsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (FloatingCalculatorService.canDrawOverlays(context)) {
+            showFloatingPermissionDialog = false
+            startFloatingWindow()
+        } else {
+            showFloatingPermissionDialog = true
         }
     }
 
@@ -186,16 +202,7 @@ fun CalculatorScreen(
         if (FloatingCalculatorService.canDrawOverlays(context)) {
             startFloatingWindow()
         } else {
-            Toast.makeText(
-                context,
-                "Allow 'Display over other apps' for Floating Calculator",
-                Toast.LENGTH_LONG
-            ).show()
-            try {
-                overlayPermissionLauncher.launch(FloatingCalculatorService.createOverlayPermissionIntent(context))
-            } catch (_: Exception) {
-                Toast.makeText(context, "Unable to open overlay permission settings", Toast.LENGTH_SHORT).show()
-            }
+            showFloatingPermissionDialog = true
         }
     }
 
@@ -548,6 +555,27 @@ fun CalculatorScreen(
             onDismiss = { showUpdateDialog = false }
         )
     }
+
+    // Floating Window Permission & Android 13+ Restricted Settings Helper Dialog
+    if (showFloatingPermissionDialog) {
+        FloatingPermissionDialog(
+            onOpenOverlaySettings = {
+                try {
+                    overlayPermissionLauncher.launch(FloatingCalculatorService.createOverlayPermissionIntent(context))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Unable to open overlay permission settings", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onOpenAppSettings = {
+                try {
+                    appDetailsLauncher.launch(FloatingCalculatorService.createAppDetailsIntent(context))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Unable to open app settings", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showFloatingPermissionDialog = false }
+        )
+    }
 }
 
 /**
@@ -700,7 +728,6 @@ private fun CalculatorOptionsMenu(
     onCheckForUpdates: () -> Unit,
     colors: CalculatorColors
 ) {
-    val context = LocalContext.current
     val dropdownColors = colors.dropdownColors()
     DropdownMenu(
         expanded = expanded,
@@ -792,50 +819,6 @@ private fun CalculatorOptionsMenu(
                 onAction(CalculatorAction.ToggleNumberFormatDialog(true))
             }
         )
-
-        // 3. Copy Quick Action
-        val canCopy = state.expression.isNotEmpty() || (state.isResultCalculated && state.finalResult.isNotEmpty())
-        if (canCopy) {
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(
-                            text = "Copy",
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            text = "Copy equation or result",
-                            color = colors.textSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                },
-                leadingIcon = {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF06B6D4).copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = null,
-                            tint = Color(0xFF06B6D4),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                },
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                onClick = {
-                    onDismiss()
-                    val text = if (state.isResultCalculated && state.finalResult.isNotEmpty()) state.finalResult else state.expression
-                    ClipboardHelper.copy(context, text)
-                }
-            )
-        }
 
         HorizontalDivider(
             color = dropdownColors.borderColor.copy(alpha = 0.35f),

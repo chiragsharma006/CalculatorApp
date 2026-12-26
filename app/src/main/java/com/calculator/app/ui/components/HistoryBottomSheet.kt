@@ -1,10 +1,13 @@
 package com.calculator.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -14,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +37,30 @@ import com.calculator.app.ui.theme.LocalCalculatorColors
 import java.text.SimpleDateFormat
 import java.util.*
 
+@Composable
+fun CompactSheetDragHandle(
+    isLandscape: Boolean = false
+) {
+    val colors = LocalCalculatorColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                top = if (isLandscape) 6.dp else 10.dp,
+                bottom = if (isLandscape) 4.dp else 6.dp
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.textSecondary.copy(alpha = 0.45f))
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryBottomSheet(
@@ -46,20 +74,21 @@ fun HistoryBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         containerColor = colors.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.textSecondary.copy(alpha = 0.5f)) }
+        dragHandle = { CompactSheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.75f)
-                .padding(horizontal = 20.dp)
+                .fillMaxHeight(0.84f)
+                .padding(horizontal = 16.dp)
         ) {
-            // Header
+            // Compact Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(top = 0.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -70,7 +99,8 @@ fun HistoryBottomSheet(
                     Icon(
                         imageVector = Icons.Default.History,
                         contentDescription = null,
-                        tint = colors.textPrimary
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(23.dp)
                     )
                     Text(
                         text = stringResource(R.string.history_title),
@@ -80,21 +110,32 @@ fun HistoryBottomSheet(
                     )
                 }
 
-                Row {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (historyList.isNotEmpty()) {
-                        IconButton(onClick = { showConfirmClearDialog = true }) {
+                        IconButton(
+                            onClick = { showConfirmClearDialog = true },
+                            modifier = Modifier.size(40.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = stringResource(R.string.clear_history),
-                                tint = MaterialTheme.colorScheme.error
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(23.dp)
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(40.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Close",
-                            tint = colors.textSecondary
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
@@ -132,8 +173,13 @@ fun HistoryBottomSheet(
                     }
                 }
             } else {
+                val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyListBoundaryHaptics(listState)
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .blockSheetNestedDismiss(),
                     contentPadding = PaddingValues(vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -242,7 +288,7 @@ private fun HistoryItemRow(
             ) {
                 Text(
                     text = formattedDate,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     color = colors.textSecondary.copy(alpha = 0.8f)
                 )
                 Row(
@@ -253,35 +299,35 @@ private fun HistoryItemRow(
                         onClick = {
                             ClipboardHelper.copy(context, "${record.expression} = ${record.result}", "Equation")
                         },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Copy equation",
-                            tint = colors.textSecondary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(15.dp)
+                            tint = colors.textSecondary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     IconButton(
                         onClick = onDeleteClick,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Delete entry",
-                            tint = colors.textSecondary.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
+                            tint = colors.textSecondary.copy(alpha = 0.7f),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Expression (clickable to load, long-click to copy)
             Text(
                 text = formattedExpression,
-                fontSize = 18.sp,
+                fontSize = 20.sp,
                 color = colors.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -298,7 +344,7 @@ private fun HistoryItemRow(
                     }
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Result (clickable to insert, long-click to copy)
             Row(
@@ -317,7 +363,7 @@ private fun HistoryItemRow(
             ) {
                 Text(
                     text = "= $formattedResult",
-                    fontSize = 24.sp,
+                    fontSize = 27.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.operatorKeyText,
                     textAlign = TextAlign.End
