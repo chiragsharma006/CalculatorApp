@@ -30,7 +30,7 @@ import com.calculator.app.ui.theme.LocalCalculatorColors
 
 @Composable
 fun AppInfoDialog(
-    versionName: String = "1.5.2",
+    versionName: String = "1.5.3",
     onCheckForUpdates: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -162,7 +162,7 @@ fun AppInfoDialog(
                     FeatureBullet(text = "Light Mode, AMOLED Pitch Black Dark Mode, and System default")
                     FeatureBullet(text = "Adaptive capsule or rounded key shapes matching your phone's app icons & updated launcher icons")
                     FeatureBullet(text = "Zero-recomposition GPU animations and cutout-aware landscape split layouts")
-                    FeatureBullet(text = "Automatic GitHub Releases update alerts with What's New notes & one-tap APK download")
+                    FeatureBullet(text = "Automatic GitHub Releases update alerts with formatted What's New notes & one-tap APK download")
                 }
             }
         },

@@ -168,9 +168,9 @@ class AppUpdateRepository(private val context: Context) {
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            info.versionName ?: "1.5.2"
+            info.versionName ?: "1.5.3"
         } catch (_: Exception) {
-            "1.5.2"
+            "1.5.3"
         }
     }
 
